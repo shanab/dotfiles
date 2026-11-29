@@ -12,4 +12,6 @@ On boxdesk, Home Manager links the files that can be links, and the setup script
 | `obsidian/setup-vault <folder>` | Makes a folder an Obsidian vault with the Mac's plugins (Git, HTML Reader, VSCode Editor, CSV Lite, Drawio) and settings, Omarchy theme | Run by hand per vault; safe to rerun |
 | `zed/settings.json`, `zed/setup` | Zed settings from the Mac, then omazed for the Omarchy theme | `zed/setup` once; Zed and omazed own the file after that |
 
+Shared with the Mac rather than copied: `../herdr/config.toml` and `../herdr/herdr-pick`, linked on boxdesk by Home Manager.
+
 Not here on purpose: the coding agents themselves (Omarchy's mise config declares claude, codex, opencode and others), system packages (a pacman meta-package in the homelab repo), and anything private. This repo is public.
