@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# Install Claude Code's plugins, skills and MCP servers on a Linux desktop (boxdesk).
+# Safe to rerun: each step checks first and skips what is already there.
+#
+# What and why (the non-work part of the Mac's agent setup):
+#   document-skills  docx, pptx, xlsx, pdf             anthropics/skills
+#   example-skills   frontend-design, canvas-design, doc-coauthoring, internal-comms,
+#                    mcp-builder, skill-creator, webapp-testing (+ a few more)
+#   context7 MCP     current library docs              npx @upstash/context7-mcp (no account)
+#   drawio MCP       write .drawio diagrams            uvx drawio-mcp
+#   playwright-cli   browser automation skill          shipped with @playwright/cli
+#   chrome-devtools-cli  Lighthouse, traces, heap      ChromeDevTools/chrome-devtools-mcp
+#   herdr            skill + status hooks for herdr    herdr itself
+#
+# The tools themselves (playwright-cli, chrome-devtools, markitdown, pandoc) come from
+# ../mise/config.toml. Login (`claude`, then /login) is separate and done by hand.
+set -euo pipefail
+
+skills="$HOME/.claude/skills"
+mkdir -p "$skills"
+say() { printf '== %s\n' "$*"; }
+
+say "Anthropic skills marketplace"
+if ! claude plugin marketplace list 2>/dev/null | grep -q anthropic-agent-skills; then
+  claude plugin marketplace add anthropics/skills
+fi
+
+for plugin in document-skills@anthropic-agent-skills example-skills@anthropic-agent-skills; do
+  say "plugin ${plugin}"
+  if claude plugin list 2>/dev/null | grep -q "${plugin%@*}"; then
+    echo "already installed"
+  else
+    claude plugin install --scope user "$plugin"
+  fi
+done
+
+add_mcp() { # name, then the command line
+  local name=$1; shift
+  say "MCP server ${name}"
+  if claude mcp get "$name" >/dev/null 2>&1; then echo "already added"; else claude mcp add --scope user "$name" -- "$@"; fi
+}
+# The local server works without an account; the hosted plugin asks for a login.
+add_mcp context7 npx -y @upstash/context7-mcp@4.9.1
+# mcp<2: drawio-mcp 1.0.2 predates the MCP 2 SDK (same pin as the Mac's kiro config).
+add_mcp drawio uvx --with 'mcp<2' drawio-mcp==1.0.2
+
+say "skill playwright-cli"
+playwright-cli install --skills --global >/dev/null
+ls -d "$skills/playwright-cli"
+
+say "skill chrome-devtools-cli"
+version=$(chrome-devtools --version 2>/dev/null | grep -Eo '[0-9]+\.[0-9]+\.[0-9]+' | head -1)
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+curl -fsSL "https://codeload.github.com/ChromeDevTools/chrome-devtools-mcp/tar.gz/refs/tags/chrome-devtools-mcp-v${version}" |
+  tar -xz -C "$tmp" --strip-components=2 --wildcards '*/skills/chrome-devtools-cli'
+rm -rf "$skills/chrome-devtools-cli"
+mv "$tmp/chrome-devtools-cli" "$skills/"
+echo "from chrome-devtools-mcp v${version}"
+
+say "skill herdr + Claude status hooks"
+mkdir -p "$skills/herdr"
+herdr --skill >"$skills/herdr/SKILL.md"
+herdr integration status 2>/dev/null | grep -q '^claude: installed' || herdr integration install claude
+
+say "done"
+claude plugin list 2>/dev/null | sed -n '1,40p'
+claude mcp list 2>/dev/null | grep -v '^Checking' || true

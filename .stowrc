@@ -7,3 +7,4 @@
 --ignore=zsh/.zshenv
 --ignore=setup.sh
 --ignore=Makefile
+--ignore=^linux$

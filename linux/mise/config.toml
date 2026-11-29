@@ -1,0 +1,21 @@
+# Agent tools for Linux desktops (boxdesk, Omarchy).
+# Home Manager links this file to ~/.config/mise/config.toml. `omarchy update` upgrades them.
+#
+# Omarchy already declares the coding agents and their basics in /etc/mise/conf.d/omarchy-tools.toml
+# (claude, codex, opencode, kiro-cli, gh, hey-cli, node, uv, playwright, ...). Don't repeat those here.
+
+[tools]
+# Browser automation for agents. Skill: playwright-cli (installed by ../claude/setup).
+"npm:@playwright/cli" = "latest"
+# Chrome DevTools from the shell: Lighthouse, performance traces, heap snapshots. Skill: chrome-devtools-cli.
+"npm:chrome-devtools-mcp" = "latest"
+# docx, pptx, xlsx, pdf and html to Markdown, so agents can read Office files.
+# lxml 6.2.0 breaks its docx reader ("Could not find the body element"); 6.1.0 works (2026-11-29).
+"pypi:markitdown" = { version = "latest", extras = "all", uvx_args = "--with lxml<6.2" }
+# Document conversion, used by the docx skill.
+pandoc = "latest"
+
+[env]
+# Agents drive Omarchy's Chromium. Arch has no Google Chrome, which is Playwright's default.
+PLAYWRIGHT_MCP_BROWSER = "chromium"
+PLAYWRIGHT_MCP_EXECUTABLE_PATH = "/usr/bin/chromium"

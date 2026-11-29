@@ -1,0 +1,14 @@
+// Zed settings for Omarchy desktops, from the Mac's ~/.config/zed/settings.json.
+// ./setup copies this to ~/.config/zed/settings.json once. It isn't linked: omazed rewrites
+// that file (theme, font) each time the Omarchy theme changes, which would replace a link.
+{
+  "cli_default_open_behavior": "existing_window",
+  "project_panel": { "dock": "left" },
+  "outline_panel": { "dock": "left" },
+  "collaboration_panel": { "dock": "left" },
+  "git_panel": { "dock": "left" },
+  "agent": { "dock": "right" },
+  "ui_font_size": 16,
+  "buffer_font_size": 15,
+  "auto_install_extensions": { "html": true, "sql": true, "toml": true }
+}

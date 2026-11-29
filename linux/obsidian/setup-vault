@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Make a folder an Obsidian vault with the same plugins and settings as the Mac's vaults.
+# Safe to rerun. Run it on the desktop (or over SSH with the session's Hyprland variables).
+#
+# Usage: setup-vault <folder>
+#
+# Plugins (community-plugins.json): Git, HTML Reader, VSCode Editor, CSV Lite, Drawio.
+# Settings: show all file types, Sync and Publish off, VSCode Editor opens code and text files,
+# Omarchy theme. Obsidian owns the files after the first copy; this script only adds what's missing.
+set -euo pipefail
+
+[[ $# -eq 1 && -d $1 ]] || { echo "usage: $(basename "$0") <folder>" >&2; exit 1; }
+vault=$(realpath "$1")
+name=$(basename "$vault")
+here=$(dirname "$(realpath "$0")")
+config="${XDG_CONFIG_HOME:-$HOME/.config}/obsidian/obsidian.json"
+cli="$here/../bin/obsidian-cli" # Arch's `obsidian <command>` doesn't reach the running app
+running() { pgrep -f /usr/lib/obsidian/app.asar >/dev/null; }
+say() { printf '== %s\n' "$*"; }
+
+say "settings for ${vault}"
+mkdir -p "$vault/.obsidian"
+cp -rn "$here/vault-template/.obsidian/." "$vault/.obsidian/"
+
+if git -C "$vault" rev-parse --git-dir >/dev/null 2>&1; then
+  say "keep .obsidian/ out of git"
+  exclude=$(git -C "$vault" rev-parse --path-format=absolute --git-path info/exclude)
+  grep -qxF '.obsidian/' "$exclude" 2>/dev/null || echo '.obsidian/' >>"$exclude"
+fi
+
+say "register the vault and turn on the CLI"
+if ! jq -e --arg p "$vault" '.vaults // {} | any(.path == $p)' "$config" >/dev/null 2>&1 ||
+  ! jq -e '.cli == true' "$config" >/dev/null 2>&1; then
+  # Obsidian rewrites this file when it quits, so edit it only while Obsidian is closed.
+  running && { echo "Close Obsidian first, then rerun." >&2; exit 1; }
+  mkdir -p "$(dirname "$config")"
+  [[ -s $config ]] || echo '{}' >"$config"
+  id=$(od -An -N8 -tx1 /dev/urandom | tr -d ' \n')
+  tmp=$(mktemp)
+  jq --arg p "$vault" --arg id "$id" --argjson ts "$(date +%s000)" '
+    .vaults //= {}
+    | if (.vaults | any(.path == $p)) then . else .vaults[$id] = {path: $p, ts: $ts, open: true} end
+    | .cli = true' "$config" >"$tmp"
+  cat "$tmp" >"$config" && rm -f "$tmp"
+fi
+
+say "Omarchy theme"
+command -v omarchy-theme-set-obsidian >/dev/null && omarchy-theme-set-obsidian || true
+
+say "open the vault"
+if ! running; then
+  if [[ -n ${HYPRLAND_INSTANCE_SIGNATURE:-} ]]; then
+    # Opens on workspace 9 without switching to it, so it doesn't cover what's on screen.
+    hyprctl eval 'hl.exec_cmd("uwsm-app -- obsidian", { workspace = "9 silent" })' >/dev/null
+  else
+    echo "Start Obsidian on the desktop, then rerun." >&2
+    exit 1
+  fi
+fi
+for _ in $(seq 30); do "$cli" vault="$name" vault info=name >/dev/null 2>&1 && break; sleep 2; done
+
+say "community plugins"
+"$cli" vault="$name" plugins:restrict off
+installed=$("$cli" vault="$name" plugins filter=community format=json 2>/dev/null || echo '[]')
+for id in $(jq -r '.[]' "$here/vault-template/.obsidian/community-plugins.json"); do
+  if jq -e --arg id "$id" 'map(.id? // .) | index($id)' <<<"$installed" >/dev/null 2>&1; then
+    echo "$id: installed"
+  else
+    "$cli" vault="$name" plugin:install id="$id" enable
+  fi
+done
+"$cli" vault="$name" plugins:enabled filter=community versions

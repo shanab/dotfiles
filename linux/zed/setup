@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Seed Zed's settings from the dotfiles, then let omazed keep its theme and font on the
+# Omarchy theme. Safe to rerun: an existing settings file is left alone.
+# Needs the zed and omazed packages (boxdesk meta-package).
+set -euo pipefail
+here=$(dirname "$(realpath "$0")")
+dest="${XDG_CONFIG_HOME:-$HOME/.config}/zed/settings.json"
+mkdir -p "$(dirname "$dest")"
+if [[ -e $dest ]]; then echo "kept existing $dest"; else cp "$here/settings.json" "$dest"; echo "seeded $dest"; fi
+omazed setup

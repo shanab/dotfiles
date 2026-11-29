@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Personal macOS (ARM64) dotfiles repository using GNU Stow for symlink management. Configurations target `~/.config/` (defined in `.stowrc`).
+Personal macOS (ARM64) dotfiles repository using GNU Stow for symlink management. Configurations target `~/.config/` (defined in `.stowrc`). `linux/` holds config for the Omarchy desktop (boxdesk), applied by Home Manager there; stow ignores it.
 
 ## Commands
 

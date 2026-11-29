@@ -1,6 +1,6 @@
 # Dotfiles
 
-Personal dotfiles configuration for macOS (ARM64).
+Personal dotfiles configuration for macOS (ARM64). Config for my Linux desktop (Omarchy) is in [`linux/`](linux/README.md); stow skips it.
 
 ## Prerequisites
 

@@ -1,0 +1,28 @@
+#!/usr/bin/env python3
+"""Run an Obsidian CLI command against the running Obsidian, like `obsidian <command>` on the Mac.
+
+Arch's obsidian package runs Obsidian on the system Electron and has no CLI binary, and there
+`obsidian <command>` starts a second app instead of reaching the running one. This sends the
+same request as Obsidian's own client (1.12+): one JSON line on $XDG_RUNTIME_DIR/.obsidian-cli.sock,
+then prints the reply. Needs Obsidian running with the CLI on ("cli": true in obsidian.json).
+
+Usage: obsidian-cli <command> [key=value ...]     e.g. obsidian-cli vault=homelab plugins
+"""
+import json
+import os
+import socket
+import sys
+
+runtime = os.environ.get("XDG_RUNTIME_DIR") or f"/run/user/{os.getuid()}"
+path = os.path.join(runtime, ".obsidian-cli.sock")
+
+sock = socket.socket(socket.AF_UNIX)
+try:
+    sock.connect(path)
+except OSError:
+    sys.exit(f"obsidian-cli: Obsidian isn't running, or its CLI is off (no {path})")
+
+sock.sendall((json.dumps({"argv": sys.argv[1:], "tty": False, "cwd": os.getcwd()}) + "\n").encode())
+while chunk := sock.recv(65536):
+    sys.stdout.buffer.write(chunk)
+sys.stdout.flush()
