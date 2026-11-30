@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# After every `omarchy update`: save boxdesk's status for agents to read, and keep the last 10.
+# Managed in ~/src/dotfiles/omarchy.
+state="$HOME/.local/state/boxdesk"
+mkdir -p "$state/status"
+out="$state/status/$(date +%Y%m%dT%H%M%S)-post-update.json"
+if "$HOME/.local/bin/boxdesk" status --json >"$out" 2>"$state/last-error.log"; then
+  ln -sfn "$out" "$state/last-status.json"
+fi
+ls -1t "$state"/status/*.json 2>/dev/null | tail -n +11 | xargs -r rm -f
+exit 0

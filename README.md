@@ -1,6 +1,22 @@
 # Dotfiles
 
-Personal dotfiles configuration for macOS (ARM64). Config for my Linux desktop (Omarchy) is in [`linux/`](linux/README.md); stow skips it.
+Personal dotfiles for macOS (ARM64), applied with GNU Stow, and for my Linux desktop boxdesk (stock [Omarchy](https://omarchy.org)), applied with Home Manager.
+
+## Linux (boxdesk)
+
+Stow on the Mac skips these (`.stowrc`).
+
+| Path | What |
+|---|---|
+| `flake.nix`, `flake.lock` | Home Manager configuration `shanab@boxdesk` (nixpkgs 26.05) |
+| `nix/boxdesk.nix` | What boxdesk links and installs: Omarchy overrides, shared configs (herdr, Ghostty themes), `linux/` files, user services |
+| `omarchy/` | boxdesk's Omarchy overrides: Hyprland, the Omarchy bar and menu, uwsm, foot, bashrc |
+| `hosts/boxdesk/` | The `boxdesk` tool (`status`, `plan`, `apply`, `rollback`), the pacman meta-package that lists the apps I added, the install baseline |
+| `linux/` | Agent tools, Claude Code setup, Obsidian vault setup, Ghostty and Zed settings ([README](linux/README.md)) |
+
+On boxdesk: `boxdesk plan home`, then `boxdesk apply home`.
+
+This repo is public. `.githooks/pre-push` stops a push whose new lines look private (home network or Tailscale addresses, keys, tokens, work). Turn it on once per clone: `git config core.hooksPath .githooks`.
 
 ## Prerequisites
 

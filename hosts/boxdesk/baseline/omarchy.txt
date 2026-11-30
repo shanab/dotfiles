@@ -1,0 +1,4 @@
+omarchy=4.5.0-3
+channel=stable
+kernel=7.2.15-1-omarchy
+recorded=2026-11-29T14:47:46+01:00

@@ -1,0 +1,167 @@
+#!/usr/bin/env bash
+# boxdesk: the agent interface to this machine. See ../AGENTS.md.
+#
+#   boxdesk status [--json]
+#   boxdesk plan  home|pkgs|os
+#   boxdesk apply home|pkgs|os
+#   boxdesk rollback home
+#
+# status and plan never change anything. apply pkgs|os need a sudo window
+# (omarchy-sudo-passwordless) that Ahmed opens himself.
+set -euo pipefail
+
+# Non-interactive SSH sessions don't load Omarchy's environment, and Omarchy's
+# commands refuse to run without a matching OMARCHY_PATH. Load it ourselves.
+if [[ -z ${OMARCHY_PATH:-} && -r /usr/share/omarchy/default/bash/env-bootstrap ]]; then
+  # shellcheck source=/dev/null
+  set +u; . /usr/share/omarchy/default/bash/env-bootstrap; set -u
+fi
+# Nix (installed by nix-installer without touching shell profiles)
+if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]] && ! command -v nix >/dev/null; then
+  set +u; . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh; set -u
+fi
+
+REPO="${BOXDESK_REPO:-$HOME/src/dotfiles}"   # the dotfiles checkout
+HOST="$REPO/hosts/boxdesk"
+FLAKE="$REPO#shanab@boxdesk"
+META="$HOST/pacman/shanab-boxdesk"
+AUR_LIST="$HOST/pacman/aur.txt"
+BASELINE="$HOST/baseline/pacman-explicit.txt"
+HM_PROFILE="$HOME/.local/state/nix/profiles/home-manager"
+REBOOT_PKGS='^(linux|linux-omarchy|linux-firmware.*|hyprland|mesa|systemd|amd-ucode)$'
+
+die() { echo "boxdesk: $*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+need_sudo() { sudo -n true 2>/dev/null || die "no sudo window: ask Ahmed to run omarchy-sudo-passwordless 15"; }
+lines_json() { jq -R . | jq -s 'map(select(length > 0))'; }
+
+declared_pkgs() { # meta-package depends + AUR list, names only
+  (cd "$META" && makepkg --printsrcinfo) | awk -F' = ' '$1 ~ /^\tdepends$/ {print $2}' | sed 's/[<>=].*//'
+  grep -v -E '^\s*(#|$)' "$AUR_LIST" 2>/dev/null | awk '{print $1}'
+}
+
+pending_arch_updates() { have checkupdates && checkupdates 2>/dev/null | awk '{print $1}' || true; }
+
+status_json() {
+  local channel version omarchy_updates arch_updates reboot_pkgs migrations snapshots \
+    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window
+  version=$(omarchy-version 2>/dev/null || echo unknown)
+  channel=$(omarchy-version-channel 2>/dev/null || echo unknown)
+  # Both commands exit 0 only when something is pending, and print a message otherwise.
+  local out
+  if out=$(omarchy-update-available 2>/dev/null); then omarchy_updates=$(printf '%s\n' "$out" | lines_json); else omarchy_updates='[]'; fi
+  if out=$(omarchy-migrate --pending 2>/dev/null); then migrations=$(printf '%s\n' "$out" | lines_json); else migrations='[]'; fi
+  arch_updates=$(pending_arch_updates | lines_json)
+  reboot_pkgs=$(echo "$arch_updates" | jq --arg re "$REBOOT_PKGS" '[.[] | select(test($re))]')
+  snapshots=null
+  if out=$(snapper --jsonout list 2>/dev/null || sudo -n snapper --jsonout list 2>/dev/null); then
+    snapshots=$(printf '%s' "$out" | jq -c '[.[][]? | {number, date, description}] | .[-3:]' 2>/dev/null || echo null)
+  fi
+  hm_gen=$(readlink -f "$HM_PROFILE" 2>/dev/null || echo "")
+  lock_age=$(jq -r '.nodes.nixpkgs.locked.lastModified // empty' "$REPO/flake.lock" 2>/dev/null || true)
+  [[ -n $lock_age ]] && lock_age=$(( ($(date +%s) - lock_age) / 86400 )) || lock_age=null
+  dotfile_drift=$(git -C "$REPO" status --porcelain 2>/dev/null | lines_json)
+  if [[ -f $BASELINE ]]; then
+    pkg_drift=$(comm -23 <(pacman -Qqe | sort -u) <(cat "$BASELINE" <(declared_pkgs) <(echo shanab-boxdesk) | sort -u) | lines_json)
+  else
+    pkg_drift=null
+  fi
+  dupes=$(for b in "$HOME"/.nix-profile/bin/*; do
+      [[ -e $b ]] || continue
+      n=$(basename "$b")
+      others=$(type -ap "$n" | grep -v -e '/nix/store/' -e '\.nix-profile' | head -1 || true)
+      if [[ -n $others ]]; then echo "$n"; fi
+    done | lines_json)
+  failed_sys=$(systemctl --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | lines_json)
+  failed_user=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | lines_json)
+  free_gib=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
+  sudo -n true 2>/dev/null && sudo_window=true || sudo_window=false
+
+  jq -n \
+    --arg version "$version" --arg channel "$channel" \
+    --argjson omarchy_updates "$omarchy_updates" --argjson arch_updates "$arch_updates" \
+    --argjson reboot_pkgs "$reboot_pkgs" --argjson migrations "$migrations" \
+    --argjson snapshots "$snapshots" --arg hm_gen "$hm_gen" --argjson lock_age "$lock_age" \
+    --argjson dotfile_drift "$dotfile_drift" --argjson pkg_drift "$pkg_drift" --argjson dupes "$dupes" \
+    --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
+    --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
+    --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
+    --arg kernel_running "$(uname -r)" \
+    --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
+    '{
+      omarchy: {version: $version, channel: $channel, updates: $omarchy_updates, migrations_pending: $migrations},
+      os_updates: {packages: $arch_updates, reboot_needed_for: $reboot_pkgs, reboot_marker: ($reboot_marker == "true")},
+      kernel: {running: $kernel_running, reboot_needed: ($kernel_reboot == "true")},
+      snapshots: $snapshots,
+      home_manager: {generation: $hm_gen, flake_lock_age_days: $lock_age},
+      drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes},
+      failed_units: {system: $failed_sys, user: $failed_user},
+      free_space_gib: $free_gib,
+      sudo_window: $sudo_window
+    }'
+}
+
+plan() {
+  case "${1:-}" in
+    home)
+      nix build "$REPO#homeConfigurations.\"shanab@boxdesk\".activationPackage" -o /tmp/boxdesk-hm-result
+      nvd diff "$HM_PROFILE" /tmp/boxdesk-hm-result
+      ;;
+    pkgs)
+      echo "Declared but not installed:"
+      comm -23 <(declared_pkgs | sort -u) <(pacman -Qq | sort -u) | sed 's/^/  + /'
+      echo "Installed by the meta-package but no longer declared (removed at next omarchy update):"
+      comm -13 <(declared_pkgs | sort -u) <(pacman -Qi shanab-boxdesk 2>/dev/null \
+        | awk -F': ' '/^Depends On/ {print $2}' | tr ' ' '\n' | sed 's/[<>=].*//' | grep -v -e '^None$' -e '^$' | sort -u) | sed 's/^/  - /'
+      ;;
+    os)
+      echo "Omarchy:"; omarchy-update-available | sed 's/^/  /' || true
+      echo "Packages:"; pending_arch_updates | sed 's/^/  /'
+      if pending_arch_updates | grep -q -E "$REBOOT_PKGS"; then
+        echo "REBOOT NEEDED afterwards (means rebooting boxbox): $(pending_arch_updates | grep -E "$REBOOT_PKGS" | tr '\n' ' ')"
+      fi
+      ;;
+    *) die "plan home|pkgs|os" ;;
+  esac
+}
+
+apply() {
+  case "${1:-}" in
+    home)
+      home-manager switch --flake "$FLAKE" -b hm-backup
+      ;;
+    pkgs)
+      need_sudo
+      omarchy-snapshot create "boxdesk apply pkgs" >/dev/null 2>&1 || echo "boxdesk: snapshot failed, continuing" >&2
+      local build
+      build=$(mktemp -d)
+      (cd "$META" && BUILDDIR="$build" PKGDEST="$build" SRCDEST="$build" makepkg -si --needed --noconfirm)
+      rm -rf "$build"
+      mapfile -t aur < <(grep -v -E '^\s*(#|$)' "$AUR_LIST" | awk '{print $1}')
+      if ((${#aur[@]})); then yay -S --needed --noconfirm "${aur[@]}"; fi
+      ;;
+    os)
+      need_sudo
+      omarchy update -y
+      omarchy-update-analyze-logs || true
+      [[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo "REBOOT NEEDED (means rebooting boxbox). Tell Ahmed." || true
+      ;;
+    *) die "apply home|pkgs|os" ;;
+  esac
+}
+
+rollback() {
+  [[ ${1:-} == home ]] || die "rollback home"
+  local previous
+  previous=$(home-manager generations | sed -n '2p' | awk '{print $NF}')
+  [[ -n $previous && -x $previous/activate ]] || die "no previous Home Manager generation"
+  "$previous/activate"
+}
+
+case "${1:-}" in
+  status) status_json ;;
+  plan) plan "${2:-}" ;;
+  apply) apply "${2:-}" ;;
+  rollback) rollback "${2:-}" ;;
+  *) sed -n '2,10p' "$0"; exit 2 ;;
+esac

@@ -1,0 +1,5 @@
+# Nix for the desktop session: apps started from Hyprland find Nix tools and their desktop files.
+# Sourced by uwsm before the desktop starts; a syntax error here sends you back to the login
+# screen, so keep it POSIX sh and test with `sh -n` first. Managed in ~/src/dotfiles/omarchy.
+export PATH="$HOME/.nix-profile/bin:/nix/var/nix/profiles/default/bin:$PATH"
+export XDG_DATA_DIRS="$HOME/.nix-profile/share:/nix/var/nix/profiles/default/share:${XDG_DATA_DIRS:-/usr/local/share:/usr/share}"

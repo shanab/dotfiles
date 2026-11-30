@@ -1,0 +1,22 @@
+# Packages added on top of stock Omarchy on boxdesk.
+#
+# This package installs nothing itself; its depends list is the declaration.
+# Add a package: append it to depends with a reason, bump pkgrel, run
+# `boxdesk apply pkgs`. Remove one: delete the line and bump pkgrel; the next
+# `omarchy update` removes it as an orphan.
+
+pkgname=shanab-boxdesk
+pkgver=1
+pkgrel=3
+pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
+arch=('any')
+license=('LicenseRef-none')
+depends=(
+  qemu-guest-agent # Proxmox: report the IP, clean shutdown from the host
+  zed              # editor (Obsidian ships with Omarchy)
+  omazed           # Zed follows the Omarchy theme and font (Omarchy's own Zed install uses it)
+  vulkan-radeon    # Zed needs a Vulkan driver; RADV for the iGPU
+  openbsd-netcat   # Zed needs a netcat; named so pacman doesn't stop to ask which one
+  ghostty          # terminal, same as the Mac (cmux runs Ghostty); config from the dotfiles
+  ttf-jetbrains-mono # the Mac's terminal font (Omarchy ships only the Nerd Font variant)
+)

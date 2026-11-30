@@ -1,0 +1,1 @@
+# AUR packages on boxdesk, one per line with a reason. Installed with `yay -S --needed`.

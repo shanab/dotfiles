@@ -8,3 +8,8 @@
 --ignore=setup.sh
 --ignore=Makefile
 --ignore=^linux$
+--ignore=^nix$
+--ignore=^omarchy$
+--ignore=^hosts$
+--ignore=^flake\.(nix|lock)$
+--ignore=^\.githooks$

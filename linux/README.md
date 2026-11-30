@@ -2,7 +2,7 @@
 
 User config for my Linux desktop, boxdesk (stock [Omarchy](https://omarchy.org) on Arch). The Mac's `stow .` skips this folder (`.stowrc`).
 
-On boxdesk, Home Manager links the files that can be links, and the setup scripts install the rest. The Nix config that does the linking lives in my homelab repo for now.
+On boxdesk, Home Manager (`../flake.nix`, `../nix/boxdesk.nix`) links the files that can be links, and the setup scripts install the rest.
 
 | Path | What | Applied by |
 |---|---|---|

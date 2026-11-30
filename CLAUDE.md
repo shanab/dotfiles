@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Overview
 
-Personal macOS (ARM64) dotfiles repository using GNU Stow for symlink management. Configurations target `~/.config/` (defined in `.stowrc`). `linux/` holds config for the Omarchy desktop (boxdesk), applied by Home Manager there; stow ignores it.
+Personal macOS (ARM64) dotfiles repository using GNU Stow for symlink management. Configurations target `~/.config/` (defined in `.stowrc`). The Linux side (boxdesk, stock Omarchy) is applied by Home Manager from `flake.nix` and `nix/boxdesk.nix`, with files in `omarchy/`, `hosts/boxdesk/` and `linux/`; stow ignores them. The repo is public: never commit IP addresses, Tailscale names, keys, tokens, account details or anything about work. Keep `git config core.hooksPath .githooks` set so the pre-push check runs, and push to GitHub after each change.
 
 ## Commands
 
