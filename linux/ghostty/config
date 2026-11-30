@@ -1,15 +1,7 @@
 # Ghostty on boxdesk (Omarchy). Home Manager links this file to ~/.config/ghostty/config
 # and ../../ghostty/themes to ~/.config/ghostty/themes.
 #
-# Same look and feel as the Mac: load the Mac's config, then change only what Linux needs.
+# Same look and feel as the Mac: the Mac's config, then the Linux changes. Ghostty loads
+# included files after this one, in this order, so the second one wins.
 config-file = ~/src/dotfiles/ghostty/config
-
-# Ghostty counts points at 96 dpi on Linux and 72 dpi on macOS, so the Mac's 19 pt is
-# 19 x 72/96 here. At monitor scale 1.5 both screens are 2560x1440, so text is the same size.
-font-size = 14.25
-
-# From Omarchy's Ghostty defaults: the I/O backend Omarchy uses, and the usual Linux
-# copy and paste keys next to ctrl+shift+c/v.
-async-backend = epoll
-keybind = shift+insert=paste_from_clipboard
-keybind = control+insert=copy_to_clipboard
+config-file = ~/src/dotfiles/linux/ghostty/linux.conf
