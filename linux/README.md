@@ -10,8 +10,9 @@ On boxdesk, Home Manager links the files that can be links, and the setup script
 | `bin/obsidian-cli` | Obsidian CLI client. Arch's `obsidian <command>` doesn't reach the running app | Home Manager link to `~/.local/bin/obsidian-cli` |
 | `claude/setup` | Claude Code: Anthropic's document and example skills, context7 and draw.io MCP servers, playwright-cli, chrome-devtools-cli and herdr skills, herdr status hooks | Run by hand; safe to rerun |
 | `obsidian/setup-vault <folder>` | Makes a folder an Obsidian vault with the Mac's plugins (Git, HTML Reader, VSCode Editor, CSV Lite, Drawio) and settings, Omarchy theme | Run by hand per vault; safe to rerun |
+| `ghostty/config` | The terminal: loads the Mac's `../ghostty/config` (Catppuccin Mocha, JetBrains Mono), then Linux-only changes (font size in 96-dpi points, Omarchy's I/O backend, copy and paste keys) | Home Manager link to `~/.config/ghostty/config`, plus `../ghostty/themes` |
 | `zed/settings.json`, `zed/setup` | Zed settings from the Mac, then omazed for the Omarchy theme | `zed/setup` once; Zed and omazed own the file after that |
 
-Shared with the Mac rather than copied: `../herdr/config.toml` and `../herdr/herdr-pick`, linked on boxdesk by Home Manager.
+Shared with the Mac rather than copied: `../herdr/config.toml`, `../herdr/herdr-pick` and `../ghostty/themes` (and `../ghostty/config`, loaded by `ghostty/config` here), linked on boxdesk by Home Manager.
 
 Not here on purpose: the coding agents themselves (Omarchy's mise config declares claude, codex, opencode and others), system packages (a pacman meta-package in the homelab repo), and anything private. This repo is public.
