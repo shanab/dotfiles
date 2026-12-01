@@ -1,0 +1,38 @@
+# The post-commit hook of boxai's working copies of the private repos (homelab
+# docs/private-repos-backup-spec.md, section 4.2): each commit on a branch that tracks origin
+# goes to its hub in ~/git. The hook is hosts/boxai/git/post-commit, linked into
+# ~/src/<repo>/.git/hooks by every `boxai apply home`, so an edit to it takes effect at once.
+# A working copy that doesn't exist is skipped; `boxai status` reports it, and any hook that
+# isn't the link, under drift.hub_hooks. A different hook file found there is kept as
+# post-commit.hm-backup.
+{
+  config,
+  lib,
+  pkgs,
+  ...
+}:
+
+let
+  home = config.home.homeDirectory;
+  hook = lib.escapeShellArg "${home}/src/dotfiles/hosts/boxai/git/post-commit";
+  repos = [
+    "homelab"
+    "finance-tracker"
+  ];
+  link = repo: ''
+    git_dir=${lib.escapeShellArg "${home}/src/${repo}/.git"}
+    if [ -d "$git_dir" ]; then
+      target="$git_dir/hooks/post-commit"
+      if [ -f "$target" ] && [ ! -L "$target" ] && ! ${pkgs.diffutils}/bin/cmp -s "$target" ${hook}; then
+        run mv "$target" "$target.hm-backup"
+      fi
+      run mkdir -p "$git_dir/hooks"
+      run ln -sfn ${hook} "$target"
+    fi
+  '';
+in
+{
+  home.activation.hubHooks = lib.hm.dag.entryAfter [ "writeBoundary" ] (
+    lib.concatMapStrings link repos
+  );
+}

@@ -32,6 +32,7 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | `bin/hey-login` | HEY sign-in without a browser on boxai |
 | `bin/boxai-backup` | The daily encrypted off-site backup, run by `boxai-backup.timer` at 07:30 (`../../nix/boxai/backup.nix`): restic to the Hetzner Storage Box (`Host storagebox`), with a checked copy of finance-tracker's database; on Sundays retention and `restic check`. Password in `~/.config/agent-secrets/restic.env`. Tests: `bin/test_boxai_backup.py` |
 | `backup/includes.txt`, `backup/excludes.txt` | What the backup takes (under `$HOME`) and leaves out |
+| `git/post-commit` | The hub hook: pushes each commit in `~/src/homelab` and `~/src/finance-tracker` to its bare hub in `~/git/`, never blocking the commit. Linked into both working copies' `.git/hooks` by `boxai apply home` (`../../nix/boxai/git.nix`); `boxai status` lists a missing link under `drift.hub_hooks` |
 | `bin/boxai-notify` | One Discord DM to Ahmed from boxai's bot: finance-tracker's notices (`boxai-notify TITLE MESSAGE`), and a failed unit's journal tail, redacted (`boxai-notify@.service`, from `OnFailure=`). Tests: `bin/test_boxai_notify.py` |
 | `env.sh` | PATH and environment for bash, sh, zsh and the agents (linked to `~/.config/shell/env.sh`) |
 | `bashrc`, `profile`, `gitconfig` | `~/.bashrc`, `~/.profile`, `~/.config/git/config` |

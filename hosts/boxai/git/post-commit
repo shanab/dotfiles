@@ -1,0 +1,18 @@
+#!/bin/sh
+# Push each new commit on a tracking branch to its hub on boxai (origin = ~/git/<repo>.git).
+# Linked into ~/src/homelab and ~/src/finance-tracker (.git/hooks/post-commit) by every
+# `boxai apply home` (nix/boxai/git.nix). Homelab docs/private-repos-backup-spec.md, 4.2.
+# Never blocks or undoes a commit: if the push fails, it says so and the commit stays local.
+branch=$(git symbolic-ref -q --short HEAD) || exit 0  # detached HEAD: rebase, bisect
+gitdir=$(git rev-parse --git-dir) || exit 0
+[ -d "$gitdir/rebase-merge" ] || [ -d "$gitdir/rebase-apply" ] && exit 0
+upstream=$(git rev-parse -q --abbrev-ref "$branch@{upstream}" 2>/dev/null) || exit 0
+case $upstream in
+  origin/*) ;;
+  *) exit 0 ;;
+esac
+if ! git push -q origin "refs/heads/$branch:refs/heads/${upstream#origin/}"; then
+  echo "post-commit: not pushed to the hub; it has commits this copy lacks." >&2
+  echo "post-commit: run 'git pull --rebase && git push' when the working tree allows it." >&2
+fi
+exit 0

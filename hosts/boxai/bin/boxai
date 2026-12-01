@@ -7,8 +7,9 @@
 #   boxai rollback home
 #
 # status also reports the bank sync and the backup (last run, result; a backup older than 36 hours
-# is a warning) and the git hubs in ~/git. status and plan never change anything. Layers:
-#   home     Home Manager (nix/common.nix, nix/boxai.nix), then mise install
+# is a warning), the git hubs in ~/git, and working copies whose post-commit hook isn't linked.
+# status and plan never change anything. Layers:
+#   home     Home Manager (nix/common.nix, nix/boxai.nix; it also links the hub hook), then mise install
 #   apt      apt packages in hosts/boxai/apt.txt
 #   private  files rendered with private values: the Claude policy (/etc/claude-code/managed-
 #            settings.d/50-boxai.json), ~/.claude/CLAUDE.md, ~/.ssh/config, ~/.ssh/authorized_keys,
@@ -94,6 +95,16 @@ unmanaged_local_bin() { # files in ~/.local/bin that neither Home Manager nor a 
   return 0
 }
 
+hub_hooks() { # boxai's working copies whose post-commit isn't the link to the hub hook (nix/boxai/git.nix)
+  local repo hook="$HOME/src/dotfiles/hosts/boxai/git/post-commit"
+  for repo in homelab finance-tracker; do
+    if [[ $(readlink "$HOME/src/$repo/.git/hooks/post-commit" 2>/dev/null) != "$hook" || ! -x $hook ]]; then
+      echo "$HOME/src/$repo/.git/hooks/post-commit"
+    fi
+  done
+  return 0
+}
+
 # timer_json TIMER SERVICE: enabled, active, last and next run, the last run's result
 timer_json() {
   local timer service
@@ -130,7 +141,7 @@ backup_json() {
 
 status_json() {
   local hm_gen lock_age uncommitted undeclared missing dupes local_bin priv mise_missing upgrades failed_user terminals herdr
-  local finance backup hubs
+  local finance backup hubs hooks
   hm_gen=$(readlink -f "$HM_PROFILE" 2>/dev/null || echo "")
   lock_age=$(jq -r '.nodes.nixpkgs.locked.lastModified // empty' "$REPO/flake.lock" 2>/dev/null || true)
   [[ -n $lock_age ]] && lock_age=$(( ($(date +%s) - lock_age) / 86400 )) || lock_age=null
@@ -140,6 +151,7 @@ status_json() {
   dupes=$(two_owners | lines_json)
   local_bin=$(unmanaged_local_bin | lines_json)
   priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
+  hooks=$(hub_hooks | lines_json)
   mise_missing=$( (cd / && mise ls --missing --no-header 2>/dev/null | awk '{print $1}' || true) | lines_json)
   upgrades=$(apt list --upgradable 2>/dev/null | grep -c / || true)
   failed_user=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | lines_json)
@@ -157,7 +169,7 @@ status_json() {
   jq -n \
     --arg hm_gen "$hm_gen" --argjson lock_age "$lock_age" \
     --argjson uncommitted "$uncommitted" --argjson undeclared "$undeclared" --argjson missing "$missing" \
-    --argjson dupes "$dupes" --argjson local_bin "$local_bin" --argjson priv "$priv" \
+    --argjson dupes "$dupes" --argjson local_bin "$local_bin" --argjson priv "$priv" --argjson hooks "$hooks" \
     --argjson mise_missing "$mise_missing" --argjson upgrades "${upgrades:-0}" \
     --argjson failed_user "$failed_user" --argjson terminals "${terminals:-null}" --argjson herdr "$herdr" \
     --argjson finance "$finance" --argjson backup "$backup" --argjson hubs "$hubs" \
@@ -168,7 +180,7 @@ status_json() {
       os: {upgradable_packages: $upgrades, reboot_required: ($reboot == "true")},
       drift: {uncommitted: $uncommitted, undeclared_apt: $undeclared, missing_apt: $missing,
               tools_with_two_owners: $dupes, unmanaged_local_bin: $local_bin,
-              private_files_differ: $priv, mise_missing: $mise_missing},
+              private_files_differ: $priv, mise_missing: $mise_missing, hub_hooks: $hooks},
       terminals: $terminals,
       herdr: $herdr,
       finance: $finance,
@@ -281,5 +293,5 @@ case "${1:-}" in
   plan) plan "${2:-}" ;;
   apply) apply "${2:-}" ;;
   rollback) rollback "${2:-}" ;;
-  *) sed -n '2,15p' "$0"; exit 2 ;;
+  *) sed -n '2,17p' "$0"; exit 2 ;;
 esac
