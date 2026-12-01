@@ -22,12 +22,16 @@ hc server start >/dev/null
 ensure() {
   local name="$1" cwd="$2"; shift 2
   local fg
-  fg=$(hc get "$name" --json 2>/dev/null | jq -r "select(.state==\"live\") | .foreground.name // empty" || true)
-  # `env` is the launcher below during its first instant, before it becomes the program
-  if [ "$fg" = "$(basename "$1")" ] || [ "$fg" = env ]; then
-    echo "$name: already running"
-    return
-  fi
+  # The program in the terminal: empty when there is no terminal or it finished,
+  # "starting" while the launcher (env) hasn't become the program yet.
+  fg=$(hc get "$name" --json 2>/dev/null | jq -r 'select(.state != "finished") | .foreground.name // "starting"' || true)
+  case "$fg" in
+    "" | bash | zsh | sh | dash) ;; # missing, finished, or a kept terminal back as a shell after a reboot
+    *)
+      echo "$name: already running ($fg)"
+      return
+      ;;
+  esac
   hc kill "$name" >/dev/null 2>&1 || true
   hc rm "$name" >/dev/null 2>&1 || true
   # Terminals get herdr-core's environment, not ours: pass PATH so a server started
