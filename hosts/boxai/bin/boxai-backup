@@ -38,7 +38,8 @@ command -v restic >/dev/null || die "restic not found"
 command -v sqlite3 >/dev/null || die "sqlite3 not found"
 command -v jq >/dev/null || die "jq not found"
 
-mkdir -p -m 700 "$STATE"
+mkdir -p "$STATE" # umask 077: every new level is 700
+chmod 700 "$STATE"
 exec 9>"$STATE/lock"
 flock -n 9 || die "another backup is running"
 
@@ -73,7 +74,7 @@ done <"$LISTS/includes.txt"
 cleanup() { rm -rf "$STAGE" "$files_from"; }
 trap cleanup EXIT
 rm -rf "$STAGE"
-mkdir -p -m 700 "$STAGE"
+mkdir -p "$STAGE"
 chmod 700 "$STAGE"
 [[ -f $DB ]] || die "no database at $DB"
 sqlite3 -cmd ".timeout 60000" "$DB" ".backup '$STAGE/finance.db'" ||
