@@ -58,6 +58,10 @@ in
     "mise/conf.d/agent-tools.toml".source = link "linux/mise/config.toml";
   };
 
+  # Downloads (HEY attachments on their way to Google Drive and the like): a Claude working
+  # directory (managed policy), emptied of files older than 30 days.
+  systemd.user.tmpfiles.rules = [ "d %h/Downloads 0700 - - 30d" ];
+
   # herdr-core, Claude Remote Control (`rc`) and the Discord butler (`discord`).
   systemd.user.services.boxai-agents = {
     Unit = {

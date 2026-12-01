@@ -64,6 +64,9 @@
       "Bash(hey bulk-reply send *)",
       "Bash(hey share *)",
       "Bash(hey config trust-local *)"
+    ],
+    "additionalDirectories": [
+      "~/Downloads"
     ]
   },
   "hooks": {
@@ -85,7 +88,8 @@
       "$defaults",
       "Committing and pushing Ahmed's own configuration to github.com/shanab/dotfiles (his standing instruction: config changes are committed and pushed as part of the change he asked for). This covers config written in the session or copied from his machines' own config files, when the content, as visible in the transcript, holds nothing private: no 192.168.x.x addresses, no tailnet addresses (100.64-127.x.x IPs or *.ts.net names), no private keys, tokens, passwords or API keys, and nothing from Ahmed's employer (Amazon or AWS names, hosts, code or accounts). Bare host names such as boxarr or boxdesk are fine. The repo's pre-push hook is a backstop, not evidence. Doesn't cover pushes with --no-verify or a changed core.hooksPath, or content taken from ~/src/homelab or ~/src/finance-tracker. Content copied without being shown in the transcript (for example a cp of a file never read in the session) isn't covered.",
       "One-shot read-only SSH commands to boxdesk, boxbox, boxarr or homeassistant (status, logs, listing, reading config files that hold no secrets), and `boxdesk status` or `boxdesk plan`, the non-mutating subcommands of the boxdesk tool on boxdesk. Doesn't cover interactive shells or reading files that hold keys, tokens or passwords.",
-      "Starting helper terminals with hc (herdr-core) for the current task, and reading, sending to and stopping the terminals this session started. Text sent to a terminal is judged as if the agent ran it directly. Doesn't cover the agent's own terminal, the rc and discord terminals, or the hc server."
+      "Starting helper terminals with hc (herdr-core) for the current task, and reading, sending to and stopping the terminals this session started. Text sent to a terminal is judged as if the agent ran it directly. Doesn't cover the agent's own terminal, the rc and discord terminals, or the hc server.",
+      "Saving Ahmed's own files to his Google Drive through the claude.ai Google Drive connector (create_file, including uploads of files from ~/Downloads such as HEY attachments, and new folders) is allowed when he asked for it: it's his personal storage. Sharing from Drive still asks."
     ],
     "soft_deny": [
       "$defaults",
