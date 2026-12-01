@@ -7,7 +7,7 @@ boxai is Ubuntu 24.04 in a VM on the Proxmox host boxbox. It runs Ahmed's person
 | Layer | Declared in | Applied by |
 |---|---|---|
 | apt packages beyond the cloud image | `apt.txt` (baseline: `baseline/apt-manual.txt`) | `boxai apply apt` |
-| CLI tools, dotfiles, user services | `../../nix/boxai.nix`, `../../nix/common.nix` | `boxai apply home` |
+| CLI tools, dotfiles, user services | `../../nix/boxai.nix` and `../../nix/boxai/*.nix` (finance-tracker's units, the backup), `../../nix/common.nix` | `boxai apply home` |
 | gh, hey, herdr, node, uv and the agent tools | `mise.toml`, `../../linux/mise/config.toml` | `boxai apply home` (runs `mise install`) |
 | Claude Code policy, `~/.claude/CLAUDE.md`, `~/.ssh/config`, `~/.ssh/authorized_keys` | `claude/*.tmpl`, `ssh/*.tmpl` | `boxai apply private` |
 | Claude Code plugins, skills, MCP servers | `../../linux/claude/setup` | `boxai apply claude` |
@@ -30,6 +30,9 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | `bin/boxai-agents-start` | Run by `boxai-agents.service` at boot: herdr-core, then the `rc` and `discord` terminals. Safe to rerun |
 | `bin/boxai-herdr-server` | Run by `herdr-server.service` (`../../nix/boxai/herdr.nix`): the herdr server boxdesk's herdr opens as the machine boxai. Restarting it ends its panes |
 | `bin/hey-login` | HEY sign-in without a browser on boxai |
+| `bin/boxai-backup` | The daily encrypted off-site backup, run by `boxai-backup.timer` at 07:30 (`../../nix/boxai/backup.nix`): restic to the Hetzner Storage Box (`Host storagebox`), with a checked copy of finance-tracker's database; on Sundays retention and `restic check`. Password in `~/.config/agent-secrets/restic.env`. Tests: `bin/test_boxai_backup.py` |
+| `backup/includes.txt`, `backup/excludes.txt` | What the backup takes (under `$HOME`) and leaves out |
+| `bin/boxai-notify` | One Discord DM to Ahmed from boxai's bot: finance-tracker's notices (`boxai-notify TITLE MESSAGE`), and a failed unit's journal tail, redacted (`boxai-notify@.service`, from `OnFailure=`). Tests: `bin/test_boxai_notify.py` |
 | `env.sh` | PATH and environment for bash, sh, zsh and the agents (linked to `~/.config/shell/env.sh`) |
 | `bashrc`, `profile`, `gitconfig` | `~/.bashrc`, `~/.profile`, `~/.config/git/config` |
 | `mise.toml` | `~/.config/mise/config.toml` |
