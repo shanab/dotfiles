@@ -8,7 +8,7 @@ let
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
 in
 {
-  imports = [ ./boxdesk/herdr.nix ];
+  imports = [ ./boxdesk/herdr.nix ./boxdesk/finance.nix ];
 
   # The user, Nix housekeeping and shared CLI tools: common.nix.
 
