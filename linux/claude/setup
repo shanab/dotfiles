@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Claude Code's plugins, skills and MCP servers on a Linux desktop (boxdesk).
+# Install Claude Code's plugins, skills and MCP servers on Ahmed's Linux machines (boxdesk, boxai).
 # Safe to rerun: each step checks first and skips what is already there.
 #
 # What and why (the non-work part of the Mac's agent setup):
@@ -10,7 +10,8 @@
 #   drawio MCP       write .drawio diagrams            uvx drawio-mcp
 #   playwright-cli   browser automation skill          shipped with @playwright/cli
 #   chrome-devtools-cli  Lighthouse, traces, heap      ChromeDevTools/chrome-devtools-mcp
-#   herdr            skill + status hooks for herdr    herdr itself
+#   herdr            skill + status hooks for herdr    herdr itself (skipped where herdr isn't installed)
+#   hey              HEY skill + hey@37signals plugin  hey setup claude (when hey is installed)
 #
 # The tools themselves (playwright-cli, chrome-devtools, markitdown, pandoc) come from
 # ../mise/config.toml. Login (`claude`, then /login) is separate and done by hand.
@@ -58,10 +59,17 @@ rm -rf "$skills/chrome-devtools-cli"
 mv "$tmp/chrome-devtools-cli" "$skills/"
 echo "from chrome-devtools-mcp v${version}"
 
-say "skill herdr + Claude status hooks"
-mkdir -p "$skills/herdr"
-herdr --skill >"$skills/herdr/SKILL.md"
-herdr integration status 2>/dev/null | grep -q '^claude: installed' || herdr integration install claude
+if command -v herdr >/dev/null; then
+  say "skill herdr + Claude status hooks"
+  mkdir -p "$skills/herdr"
+  herdr --skill >"$skills/herdr/SKILL.md"
+  herdr integration status 2>/dev/null | grep -q '^claude: installed' || herdr integration install claude
+fi
+
+if command -v hey >/dev/null; then
+  say "HEY skill and plugin"
+  hey setup claude --json >/dev/null && echo "connected"
+fi
 
 say "done"
 claude plugin list 2>/dev/null | sed -n '1,40p'

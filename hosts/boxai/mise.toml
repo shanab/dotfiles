@@ -1,0 +1,15 @@
+# boxai's mise tools: what Omarchy's /etc/mise/conf.d/omarchy-tools.toml declares on boxdesk.
+# Home Manager links this file to ~/.config/mise/config.toml. The agent tools shared with
+# boxdesk (../../linux/mise/config.toml) are linked to ~/.config/mise/conf.d/agent-tools.toml;
+# where both set a value, this file wins.
+# `boxai apply home` installs what's missing; `mise up` upgrades.
+
+[tools]
+gh = "latest"
+hey-cli = "latest" # HEY. Sign in with hey-login (hosts/boxai/bin)
+node = "lts"
+uv = "latest"
+
+[env]
+# Agents drive Home Manager's Chromium here (boxdesk: Omarchy's in /usr/bin).
+PLAYWRIGHT_MCP_EXECUTABLE_PATH = "/home/shanab/.nix-profile/bin/chromium"

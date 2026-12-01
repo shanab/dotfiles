@@ -1,0 +1,10 @@
+# ~/.profile on boxai (Home Manager link to hosts/boxai/profile in the dotfiles).
+# Login shells of bash and sh. zsh reads ~/.zshenv instead.
+
+# PATH and environment, shared with zsh and the agent services
+[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"
+
+# Interactive bash also gets ~/.bashrc
+if [ -n "$BASH_VERSION" ] && [ -f "$HOME/.bashrc" ]; then
+  . "$HOME/.bashrc"
+fi

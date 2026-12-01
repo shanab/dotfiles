@@ -20,3 +20,6 @@ herdr/*
 !herdr/config.toml
 !herdr/herdr-pick
 !herdr/herdr-pick-test
+
+# Python bytecode from running tests
+__pycache__/

@@ -1,0 +1,80 @@
+# Interactive zsh on Linux machines (boxai), from the CDD's dotfiles-linux and the Mac's
+# zsh/.zshrc, without the work and Homebrew parts. Tools come from Home Manager.
+
+# Prompt & completion
+setopt prompt_subst
+zstyle ':completion:*' matcher-list 'm:{a-z}={A-Za-z}'
+autoload bashcompinit && bashcompinit
+autoload -Uz compinit
+compinit
+
+# Autosuggestions (Home Manager on boxai; a distribution package elsewhere)
+for f in "$HOME/.nix-profile/share/zsh-autosuggestions/zsh-autosuggestions.zsh" \
+  /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh \
+  /usr/share/zsh-autosuggestions/zsh-autosuggestions.zsh; do
+  [[ -r $f ]] && { source "$f"; break; }
+done
+unset f
+bindkey '^w' autosuggest-execute
+bindkey '^e' autosuggest-accept
+bindkey '^u' autosuggest-toggle
+bindkey '^L' vi-forward-word
+bindkey '^k' up-line-or-search
+bindkey '^j' down-line-or-search
+
+# Starship
+export STARSHIP_CONFIG=~/.config/starship/starship.toml
+eval "$(starship init zsh)"
+
+export LANG=en_US.UTF-8
+export EDITOR=nvim
+export XDG_CONFIG_HOME="$HOME/.config"
+
+# Aliases - general
+alias la=tree
+alias cat=bat
+alias cl='clear'
+alias v='nvim'
+
+# Aliases - git
+alias gc="git commit -m"
+alias gca="git commit -a -m"
+alias gp="git push origin HEAD"
+alias gpu="git pull origin"
+alias gst="git status"
+alias glog="git log --graph --topo-order --pretty='%w(100,0,6)%C(yellow)%h%C(bold)%C(black)%d %C(cyan)%ar %C(green)%an%n%C(bold)%C(white)%s %N' --abbrev-commit"
+alias gdiff="git diff"
+alias gco="git checkout"
+alias gb='git branch'
+alias gba='git branch -a'
+alias gadd='git add'
+alias ga='git add -p'
+alias gcoall='git checkout -- .'
+alias gr='git remote'
+alias gre='git reset'
+
+# Aliases - dirs
+alias ..="cd .."
+alias ...="cd ../.."
+alias ....="cd ../../.."
+
+# Aliases - eza
+alias l="eza -l --icons --git -a"
+alias lt="eza --tree --level=2 --long --icons --git"
+alias ltree="eza --tree --level=2 --icons --git"
+
+# FZF
+export FZF_DEFAULT_COMMAND='fd --type f --hidden --follow'
+
+# Navigation
+cx() { cd "$@" && l; }
+fcd() { cd "$(find . -type d -not -path '*/.*' | fzf)" && l; }
+fv() { nvim "$(find . -type f -not -path '*/.*' | fzf)"; }
+
+# Shell integrations
+eval "$(zoxide init zsh)"
+eval "$(atuin init zsh)"
+eval "$(direnv hook zsh)"
+
+# Machine-only settings that don't belong in a public repo
+[[ -f $ZDOTDIR/.zshrc.private ]] && source "$ZDOTDIR/.zshrc.private"

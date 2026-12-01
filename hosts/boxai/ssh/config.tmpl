@@ -1,0 +1,6 @@
+# ~/.ssh/config on boxai, rendered by `boxai apply private` (dotfiles hosts/boxai/ssh/config.tmpl).
+Host boxdesk
+    HostName {{BOXDESK_IP}}
+    User shanab
+    IdentityFile ~/.ssh/id_ed25519_boxdesk
+    IdentitiesOnly yes

@@ -1,22 +1,25 @@
 # Dotfiles
 
-Personal dotfiles for macOS (ARM64), applied with GNU Stow, and for my Linux desktop boxdesk (stock [Omarchy](https://omarchy.org)), applied with Home Manager.
+Personal dotfiles for macOS (ARM64), applied with GNU Stow, and for my Linux machines, applied with Home Manager: the desktop boxdesk (stock [Omarchy](https://omarchy.org)) and the agent VM boxai (Ubuntu 24.04).
 
-## Linux (boxdesk)
+## Linux (boxdesk, boxai)
 
 Stow on the Mac skips these (`.stowrc`).
 
 | Path | What |
 |---|---|
-| `flake.nix`, `flake.lock` | Home Manager configuration `shanab@boxdesk` (nixpkgs 26.05) |
+| `flake.nix`, `flake.lock` | Home Manager configurations `shanab@boxdesk` and `shanab@boxai` (nixpkgs 26.05) |
+| `nix/common.nix` | Both machines: the user, Nix housekeeping, CLI tools no other owner provides |
 | `nix/boxdesk.nix` | What boxdesk links and installs: Omarchy overrides, shared configs (herdr, Ghostty themes), `linux/` files, user services |
+| `nix/boxai.nix` | What boxai links and installs: the tools Omarchy gives boxdesk, zsh, the Mac's nvim, starship and atuin configs, the agents' service |
+| `hosts/boxai/` | The `boxai` tool, apt list, mise tools, shell files, templates for the private files ([README](hosts/boxai/README.md)) |
 | `omarchy/` | boxdesk's Omarchy overrides: Hyprland, the Omarchy bar and menu, uwsm, foot, bashrc |
 | `hosts/boxdesk/` | The `boxdesk` tool (`status`, `plan`, `apply`, `rollback`), the pacman meta-package that lists the apps I added, the install baseline |
 | `linux/` | Agent tools, Claude Code setup, Obsidian vault setup, Ghostty and Zed settings ([README](linux/README.md)) |
 
-On boxdesk: `boxdesk plan home`, then `boxdesk apply home`.
+On boxdesk: `boxdesk plan home`, then `boxdesk apply home`. On boxai: `boxai plan home`, then `boxai apply home` (and `apt`, `private`, `claude`).
 
-This repo is public. `.githooks/pre-push` stops a push whose new lines look private (home network or Tailscale addresses, keys, tokens, work). Turn it on once per clone: `git config core.hooksPath .githooks`.
+This repo is public. `.githooks/pre-push` stops a push whose new lines look private (home network or Tailscale addresses, keys, tokens, work). Turn it on once per clone: `git config core.hooksPath .githooks`. Files that need private values are templates (`*.tmpl`) with `{{KEY}}` placeholders, filled on the machine from a file outside this repo.
 
 ## Prerequisites
 

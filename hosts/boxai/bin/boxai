@@ -1,0 +1,232 @@
+#!/usr/bin/env bash
+# boxai: the agent interface to this machine. See ../README.md.
+#
+#   boxai status [--json]
+#   boxai plan  home|apt|private|claude
+#   boxai apply home|apt|private|claude
+#   boxai rollback home
+#
+# status and plan never change anything. Layers:
+#   home     Home Manager (nix/common.nix, nix/boxai.nix), then mise install
+#   apt      apt packages in hosts/boxai/apt.txt
+#   private  files rendered with private values: the Claude policy (/etc/claude-code/
+#            managed-settings.d/50-boxai.json), ~/.claude/CLAUDE.md, ~/.ssh/config
+#   claude   Claude Code plugins, skills and MCP servers (linux/claude/setup)
+set -euo pipefail
+
+REPO="${BOXAI_REPO:-$HOME/src/dotfiles}"
+HOST="$REPO/hosts/boxai"
+FLAKE="$REPO#shanab@boxai"
+PRIVATE="${BOXAI_PRIVATE:-$HOME/src/homelab/boxai/private.env}"
+HM_PROFILE="$HOME/.local/state/nix/profiles/home-manager"
+HM_FLAKE="github:nix-community/home-manager/release-26.05"
+STATE="$HOME/.local/state/boxai"
+# Installed once by cloud-init, then updated by their own updaters (not Nix, not mise).
+# mise is one: nixpkgs' release lags months behind and lacks backends the agent tools use.
+SELF_UPDATING='^(claude|hc|herdr-core|mise)$'
+
+[[ -r "$HOME/.config/shell/env.sh" ]] && . "$HOME/.config/shell/env.sh"
+[[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]] && ! command -v nix >/dev/null &&
+  { set +u; . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh; set -u; }
+
+die() { echo "boxai: $*" >&2; exit 1; }
+have() { command -v "$1" >/dev/null 2>&1; }
+lines_json() { jq -R . | jq -s 'map(select(length > 0))'; }
+declared_apt() { grep -v -E '^\s*(#|$)' "$HOST/apt.txt" | awk '{print $1}' | sort -u; }
+
+# target|template|mode|needs root
+private_files() {
+  cat <<EOF
+/etc/claude-code/managed-settings.d/50-boxai.json|$HOST/claude/managed-settings.json.tmpl|644|root
+$HOME/.claude/CLAUDE.md|$HOST/claude/CLAUDE.md.tmpl|644|
+$HOME/.ssh/config|$HOST/ssh/config.tmpl|600|
+EOF
+}
+
+# render TEMPLATE: print it with {{KEY}} replaced from $PRIVATE (and HOME); fail on unknown keys
+render() {
+  [[ -r $PRIVATE ]] || die "no private values at $PRIVATE (see hosts/boxai/private.env.example)"
+  python3 - "$1" "$PRIVATE" <<'PY'
+import json, os, re, sys
+template, private = sys.argv[1], sys.argv[2]
+values = {"HOME": os.environ["HOME"]}
+for line in open(private):
+    line = line.strip()
+    if line and not line.startswith("#") and "=" in line:
+        k, v = line.split("=", 1)
+        values[k.strip()] = v.strip()
+text = open(template).read()
+missing = sorted({k for k in re.findall(r"\{\{([A-Z0-9_]+)\}\}", text) if not values.get(k)})
+if missing:
+    sys.exit(f"boxai: {template}: no value for {', '.join(missing)}")
+out = re.sub(r"\{\{([A-Z0-9_]+)\}\}", lambda m: values[m.group(1)], text)
+if template.endswith(".json.tmpl"):
+    json.loads(out)  # a broken policy must never reach Claude Code
+sys.stdout.write(out)
+PY
+}
+
+private_drift() { # targets whose installed content differs from the rendered template
+  local target tmpl mode root
+  while IFS='|' read -r target tmpl mode root; do
+    if ! cmp -s <(render "$tmpl" 2>/dev/null) "$target" 2>/dev/null; then echo "$target"; fi
+  done < <(private_files)
+  return 0
+}
+
+two_owners() { # a command provided by more than one of Home Manager, global mise tools and the system
+  local b n where real
+  for b in "$HOME"/.nix-profile/bin/* "$HOME"/.local/share/mise/shims/*; do
+    [[ -e $b ]] || continue
+    n=$(basename "$b")
+    if [[ $b == */mise/shims/* ]]; then
+      # Shims of tools only a project pins (finance-tracker's python) aren't global
+      real=$(cd / && mise which "$n" 2>/dev/null) || continue
+    else
+      real=$(readlink -f "$b")
+    fi
+    where=$(type -ap "$n" | xargs -r -n1 readlink -f | grep -v -e '^/nix/store/' -e '/mise/' -e '/mise$' |
+      grep -v -x -F "$real" | head -1 || true)
+    if [[ -n $where ]]; then echo "$n: $where"; fi
+  done | sort -u
+  return 0
+}
+
+unmanaged_local_bin() { # files in ~/.local/bin that neither Home Manager nor a self-updater owns
+  local f t
+  for f in "$HOME"/.local/bin/*; do
+    [[ -e $f || -L $f ]] || continue
+    t=$(readlink "$f" || true)
+    [[ $t == /nix/store/* || $t == *"/src/dotfiles/"* ]] && continue
+    basename "$f" | grep -q -E "$SELF_UPDATING" && continue
+    echo "$f"
+  done
+  return 0
+}
+
+status_json() {
+  local hm_gen lock_age uncommitted undeclared missing dupes local_bin priv mise_missing upgrades failed_user terminals
+  hm_gen=$(readlink -f "$HM_PROFILE" 2>/dev/null || echo "")
+  lock_age=$(jq -r '.nodes.nixpkgs.locked.lastModified // empty' "$REPO/flake.lock" 2>/dev/null || true)
+  [[ -n $lock_age ]] && lock_age=$(( ($(date +%s) - lock_age) / 86400 )) || lock_age=null
+  uncommitted=$(git -C "$REPO" status --porcelain 2>/dev/null | lines_json)
+  undeclared=$(comm -23 <(apt-mark showmanual | sort -u) <(cat "$HOST/baseline/apt-manual.txt" <(declared_apt) | sort -u) | lines_json)
+  missing=$(comm -23 <(declared_apt) <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' 2>/dev/null | awk '$1 == "installed" {print $2}' | sort -u) | lines_json)
+  dupes=$(two_owners | lines_json)
+  local_bin=$(unmanaged_local_bin | lines_json)
+  priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
+  mise_missing=$( (cd / && mise ls --missing --no-header 2>/dev/null | awk '{print $1}' || true) | lines_json)
+  upgrades=$(apt list --upgradable 2>/dev/null | grep -c / || true)
+  failed_user=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | lines_json)
+  terminals=$( (have hc && hc ls --json 2>/dev/null | jq -c '[.terminals[] | {name, state, status}]') || echo null)
+  jq -n \
+    --arg hm_gen "$hm_gen" --argjson lock_age "$lock_age" \
+    --argjson uncommitted "$uncommitted" --argjson undeclared "$undeclared" --argjson missing "$missing" \
+    --argjson dupes "$dupes" --argjson local_bin "$local_bin" --argjson priv "$priv" \
+    --argjson mise_missing "$mise_missing" --argjson upgrades "${upgrades:-0}" \
+    --argjson failed_user "$failed_user" --argjson terminals "${terminals:-null}" \
+    --arg reboot "$([[ -e /var/run/reboot-required ]] && echo true || echo false)" \
+    --argjson free_gib "$(df -BG --output=avail / | tail -1 | tr -dc '0-9')" \
+    '{
+      home_manager: {generation: $hm_gen, flake_lock_age_days: $lock_age},
+      os: {upgradable_packages: $upgrades, reboot_required: ($reboot == "true")},
+      drift: {uncommitted: $uncommitted, undeclared_apt: $undeclared, missing_apt: $missing,
+              tools_with_two_owners: $dupes, unmanaged_local_bin: $local_bin,
+              private_files_differ: $priv, mise_missing: $mise_missing},
+      terminals: $terminals,
+      failed_units: {user: $failed_user},
+      free_space_gib: $free_gib
+    }'
+}
+
+plan() {
+  case "${1:-}" in
+    home)
+      nix build "$REPO#homeConfigurations.\"shanab@boxai\".activationPackage" -o /tmp/boxai-hm-result
+      if [[ -e $HM_PROFILE ]]; then nvd diff "$HM_PROFILE" /tmp/boxai-hm-result; else echo "first Home Manager generation"; fi
+      have mise && { echo "mise, missing:"; mise ls --missing --no-header 2>/dev/null | sed 's/^/  /'; }
+      ;;
+    apt)
+      echo "Declared but not installed:"
+      comm -23 <(declared_apt) <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' | awk '$1 == "installed" {print $2}' | sort -u) | sed 's/^/  + /'
+      echo "Installed by hand but not declared (add to apt.txt or remove):"
+      comm -23 <(apt-mark showmanual | sort -u) <(cat "$HOST/baseline/apt-manual.txt" <(declared_apt) | sort -u) | sed 's/^/  ? /'
+      ;;
+    private)
+      local target tmpl mode root
+      while IFS='|' read -r target tmpl mode root; do
+        if [[ -e $target ]]; then
+          diff -u --label "$target" --label "rendered ${tmpl#"$REPO"/}" "$target" <(render "$tmpl") || true
+        else
+          echo "+ $target (new)"
+        fi
+      done < <(private_files)
+      ;;
+    claude)
+      echo "Runs linux/claude/setup: plugins, skills and MCP servers (safe to rerun)."
+      claude plugin list 2>/dev/null | sed -n '1,30p' || true
+      ;;
+    *) die "plan home|apt|private|claude" ;;
+  esac
+}
+
+apply() {
+  case "${1:-}" in
+    home)
+      if have home-manager; then
+        home-manager switch --flake "$FLAKE" -b hm-backup
+      else
+        nix run "$HM_FLAKE" -- switch --flake "$FLAKE" -b hm-backup
+      fi
+      . "$HOME/.config/shell/env.sh"
+      mise install --yes && mise reshim
+      ;;
+    apt)
+      mapfile -t want < <(comm -23 <(declared_apt) <(dpkg-query -W -f '${db:Status-Status} ${Package}\n' | awk '$1 == "installed" {print $2}' | sort -u))
+      if ((${#want[@]})); then sudo apt-get install -y "${want[@]}"; else echo "nothing to install"; fi
+      ;;
+    private)
+      local target tmpl mode root out stamp
+      stamp=$(date +%Y%m%d-%H%M%S)
+      mkdir -p "$STATE/backups"
+      while IFS='|' read -r target tmpl mode root; do
+        out=$(mktemp)
+        render "$tmpl" >"$out"
+        if cmp -s "$out" "$target" 2>/dev/null; then rm -f "$out"; echo "unchanged: $target"; continue; fi
+        if [[ -e $target ]]; then
+          if [[ -n $root ]]; then sudo cat "$target"; else cat "$target"; fi >"$STATE/backups/$(basename "$target").$stamp"
+          chmod 600 "$STATE/backups/$(basename "$target").$stamp"
+        fi
+        if [[ -n $root ]]; then
+          sudo install -d -m 755 "$(dirname "$target")"
+          sudo install -m "$mode" -o root -g root "$out" "$target"
+        else
+          install -d -m 700 "$(dirname "$target")"
+          install -m "$mode" "$out" "$target"
+        fi
+        rm -f "$out"
+        echo "installed: $target"
+      done < <(private_files)
+      ;;
+    claude)
+      "$REPO/linux/claude/setup"
+      ;;
+    *) die "apply home|apt|private|claude" ;;
+  esac
+}
+
+rollback() {
+  [[ ${1:-} == home ]] || die "rollback home"
+  local previous
+  previous=$(home-manager generations | sed -n '2p' | awk '{print $NF}')
+  [[ -n $previous && -x $previous/activate ]] || die "no previous Home Manager generation"
+  "$previous/activate"
+}
+
+case "${1:-}" in
+  status) status_json ;;
+  plan) plan "${2:-}" ;;
+  apply) apply "${2:-}" ;;
+  rollback) rollback "${2:-}" ;;
+  *) sed -n '2,15p' "$0"; exit 2 ;;
+esac

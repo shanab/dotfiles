@@ -1,0 +1,36 @@
+#!/usr/bin/env bash
+# hey-login: sign the HEY CLI in on boxai, which has no browser.
+#
+# `hey auth login` waits for HEY's answer on http://127.0.0.1:<port>/callback, on boxai.
+# You approve the sign-in in a browser on your phone or computer; the browser then tries
+# to open that 127.0.0.1 address on your own device and shows an error page. Paste the
+# address from that error page here, and this script hands it to hey on boxai.
+# hey gives up after 5 minutes.
+set -euo pipefail
+
+hey auth login --no-browser &
+login=$!
+trap 'kill "$login" 2>/dev/null || true' EXIT
+sleep 2
+
+cat <<'EOF'
+
+1. Open the URL above in a browser and approve the sign-in.
+2. The browser then fails to load a page starting with http://127.0.0.1. That's expected.
+3. Copy that page's full address and paste it here.
+
+EOF
+read -r -p "Address: " url
+case "$url" in
+  http://127.0.0.1:[0-9]*/callback\?*) ;;
+  *)
+    echo "That isn't hey's sign-in address (http://127.0.0.1:<port>/callback?...). Run hey-login again." >&2
+    exit 1
+    ;;
+esac
+
+curl -fsS -o /dev/null --max-time 15 "$url"
+wait "$login"
+trap - EXIT
+echo
+hey auth status

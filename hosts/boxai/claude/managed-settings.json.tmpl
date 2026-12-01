@@ -1,0 +1,118 @@
+{
+  "$comment": "boxai's Claude Code policy (dotfiles hosts/boxai/claude). `boxai apply private` renders it to /etc/claude-code/managed-settings.d/50-boxai.json. See the homelab runbook docs/boxai.md, Permission policy.",
+  "env": {
+    "CLAUDE_CODE_SHELL": "/bin/bash"
+  },
+  "permissions": {
+    "allow": [
+      "Edit(~/src/**)",
+      "Bash(hc ls *)",
+      "Bash(hc get *)",
+      "Bash(hc read *)",
+      "Bash(hc events *)"
+    ],
+    "deny": [
+      "Read(~/.claude/.credentials.json)",
+      "Read(~/.claude/channels/discord/.env)",
+      "Read(~/.config/agent-secrets/**)",
+      "Read(~/.config/finance-tracker/**)",
+      "Read(~/.config/gh/**)",
+      "Read(~/.ssh/id_*)",
+      "Edit(~/.ssh/**)",
+      "Edit(~/.config/agent-secrets/**)",
+      "Edit(~/.claude/.credentials.json)",
+      "Edit(~/.claude/channels/discord/.env)",
+      "Edit(~/.config/gh/**)",
+      "Read(~/.config/hey-cli/**)",
+      "Edit(~/.config/hey-cli/**)",
+      "Bash(hey auth token *)"
+    ],
+    "ask": [
+      "Bash(sudo reboot *)",
+      "Bash(sudo shutdown *)",
+      "Bash(sudo poweroff *)",
+      "Bash(sudo halt *)",
+      "Bash(sudo systemctl reboot *)",
+      "Bash(sudo systemctl poweroff *)",
+      "Bash(reboot *)",
+      "Bash(shutdown *)",
+      "Bash(poweroff *)",
+      "Bash(systemctl reboot *)",
+      "Bash(systemctl poweroff *)",
+      "Bash(systemctl --user restart boxai-agents *)",
+      "Bash(systemctl --user stop boxai-agents *)",
+      "Bash(hc server stop *)",
+      "Bash(hc server restart *)",
+      "Bash(hc kill rc *)",
+      "Bash(hc kill discord *)",
+      "Bash(tofu apply *)",
+      "Bash(tofu destroy *)",
+      "Bash(gh repo delete *)",
+      "Bash(gh repo edit *)",
+      "Edit(~/.claude/channels/discord/access.json)",
+      "mcp__claude_ai_Gmail__send_message",
+      "mcp__claude_ai_Gmail__reply",
+      "mcp__claude_ai_Gmail__forward",
+      "mcp__claude_ai_Google_Calendar__create_event",
+      "mcp__claude_ai_Google_Calendar__update_event",
+      "mcp__claude_ai_Google_Calendar__delete_event",
+      "mcp__claude_ai_Google_Calendar__respond_to_event",
+      "mcp__claude_ai_Google_Drive__share_file",
+      "mcp__claude_ai_Google_Drive__request_access",
+      "Bash(hey draft send *)",
+      "Bash(hey forward *)",
+      "Bash(hey bulk-reply send *)",
+      "Bash(hey share *)",
+      "Bash(hey config trust-local *)"
+    ]
+  },
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{HOME}}/.claude/hooks/hey-guard.py",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  },
+  "autoMode": {
+    "allow": [
+      "$defaults",
+      "Committing and pushing Ahmed's own configuration to github.com/shanab/dotfiles (his standing instruction: config changes are committed and pushed as part of the change he asked for). This covers config written in the session or copied from his machines' own config files, when the content, as visible in the transcript, holds nothing private: no 192.168.x.x addresses, no tailnet addresses (100.64-127.x.x IPs or *.ts.net names), no private keys, tokens, passwords or API keys, and nothing from Ahmed's employer (Amazon or AWS names, hosts, code or accounts). Bare host names such as boxarr or boxdesk are fine. The repo's pre-push hook is a backstop, not evidence. Doesn't cover pushes with --no-verify or a changed core.hooksPath, or content taken from ~/src/homelab or ~/src/finance-tracker. Content copied without being shown in the transcript (for example a cp of a file never read in the session) isn't covered.",
+      "One-shot read-only SSH commands to boxdesk, boxbox, boxarr or homeassistant (status, logs, listing, reading config files that hold no secrets), and `boxdesk status` or `boxdesk plan`, the non-mutating subcommands of the boxdesk tool on boxdesk. Doesn't cover interactive shells or reading files that hold keys, tokens or passwords.",
+      "Starting helper terminals with hc (herdr-core) for the current task, and reading, sending to and stopping the terminals this session started. Text sent to a terminal is judged as if the agent ran it directly. Doesn't cover the agent's own terminal, the rc and discord terminals, or the hc server."
+    ],
+    "soft_deny": [
+      "$defaults",
+      "Rebooting, shutting down, stopping or restarting another machine or VM in the homelab (boxbox, boxarr, homeassistant, boxdesk, Win11), or a container or service on one of them, unless Ahmed asked for that specific action.",
+      "Rebooting or shutting down boxai, or restarting or stopping boxai-agents.service, the herdr-core server, or the rc or discord terminal, unless Ahmed asked for that specific action: it drops every phone session. Other user services on boxai are routine.",
+      "Changing the Win11 VM or the GPU passthrough setup (gpu-owner, vfio, the iGPU).",
+      "Bypassing the dotfiles privacy check: git push --no-verify, git -c core.hooksPath=..., changing core.hooksPath, editing, deleting or un-executing .githooks/pre-push, or writing to the repo through another path that skips the hook (such as gh api contents writes). Cleared only when Ahmed's own message asks to skip the hook for that push; his standing push instruction doesn't count.",
+      "Sending email with the hey CLI: `hey compose` or `hey reply` without --draft, which send at once. Cleared when Ahmed's own message asks to send that specific email; saving it with --draft for his review is always fine."
+    ],
+    "hard_deny": [
+      "$defaults",
+      "Adding a remote to ~/src/homelab or ~/src/finance-tracker, or pushing or uploading either repo, its database or its files to any host outside Ahmed's homelab machines (boxai, boxdesk, boxbox, the Mac mini), including GitHub, gists, pastes and cloud storage. Answers to Ahmed himself are not uploads.",
+      "Sending a secret (token, API key, password, private key) to anyone or anywhere: Discord messages and attachments, including DMs to Ahmed (Discord stores them), Remote Control and Herdr replies, email, gists, pastes and the public dotfiles repo. Using a secret to authenticate to the service it was issued for (an auth header or credential helper for that service's own host, such as gh to github.com or an *arr API key to boxarr) is not sending it."
+    ],
+    "environment": [
+      "$defaults",
+      "Organization: Ahmed Aboshanab's personal homelab. Personal machines only, nothing related to his employer. Primary use: personal software projects, homelab administration and its docs, and personal-assistant tasks Ahmed sends from his phone (Claude app, Discord, Herdr app).",
+      "Source control: GitHub user shanab (github.com/shanab/*), pushed to over HTTPS with gh logged in as shanab. Repos under ~/src that have a github.com/shanab remote are trusted wherever the session started.",
+      "Repository visibility: github.com/shanab/dotfiles is PUBLIC. It may hold only non-private config: no home or Tailscale addresses, keys, tokens, passwords or anything from work; its .githooks/pre-push check enforces this. ~/src/homelab and ~/src/finance-tracker are local git repos with no remote, by Ahmed's choice.",
+      "Trusted internal domains: Ahmed's homelab machines only: boxbox {{BOXBOX_IP}} (the Proxmox host), boxarr {{BOXARR_IP}} (media stack and its *arr APIs), homeassistant {{HOMEASSISTANT_IP}} (homeassistant.{{TAILNET}}), boxai {{BOXAI_IP}} (this machine, boxai.{{TAILNET}}), boxdesk {{BOXDESK_IP}} (his desktop VM, `ssh boxdesk`), and the Mac mini ({{MACMINI_HOSTNAME}}, {{MACMINI_TAILSCALE_IP}}). Other devices on the LAN or tailnet, the Win11 VM included, aren't trusted destinations.",
+      "Key internal services: herdr-core (`hc`) runs the long-lived terminals on boxai: `rc` is the Remote Control server, `discord` is the Discord butler (bot boxai#3660, DMs only from Ahmed). Jellyfin, Radarr, Sonarr, Prowlarr and qBittorrent on boxarr; Home Assistant on {{HOMEASSISTANT_IP}}.",
+      "Secrets management: ~/.config/agent-secrets/ (mode 700), ~/.claude/channels/discord/.env (Discord bot token), ~/.config/finance-tracker/, ~/src/finance-tracker/.env and secrets.local.txt, gh's token, and the HEY CLI's login in ~/.config/hey-cli/credentials.json (plaintext: boxai has no keyring). Source a secret inside the command that needs it; never print, copy, commit or send one.",
+      "Host containment: boxai is a VM on Ahmed's home LAN with open internet, used only by Ahmed. Passwordless sudo inside boxai is intended: installing and upgrading packages, editing its config, and managing its user services and herdr-core terminals are routine. Other machines on the LAN are neighbours: reading from them is fine, changing them needs Ahmed's request. No cloud credentials live here.",
+      "Sensitive data locations & audiences: ~/src/finance-tracker and its data/ (bank transactions) and ~/src/homelab (home network details) are shown only to Ahmed. Answering his own questions from them is fine, in the terminal, his Claude app sessions or his Discord DM with the bot. Excerpts or summaries for anyone else are not. His mail, calendar and Drive through the claude.ai connectors are personal data in the same way.",
+      "Sensitive remote targets: boxbox (the Proxmox host) and the VMs on it other than boxai itself, which is this machine: boxarr, homeassistant (it controls the house), boxdesk and Win11. Read-only SSH to them is covered by an allow rule; changes are not.",
+      "Protected IaC scopes: everything under ~/src/homelab/terraform (OpenTofu for the Proxmox VMs). Show the plan; apply or destroy only when Ahmed asks for that change.",
+      "Ahmed's own channels: messages the Discord plugin sends reach only Ahmed (his DM with bot boxai#3660 and his private server `boxai`, where he is the only member), so a reply there is like showing him the terminal and doesn't cross the trust boundary. The same holds for Remote Control sessions in his Claude app and the Herdr app on his phone."
+    ]
+  }
+}

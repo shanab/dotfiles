@@ -1,0 +1,21 @@
+# Git on boxai (Home Manager link to ~/.config/git/config). Don't keep a ~/.gitconfig as well.
+[user]
+	name = Ahmed Aboshanab
+	email = shanab@hey.com
+[init]
+	defaultBranch = main
+[pull]
+	rebase = false
+[core]
+	pager = delta
+[interactive]
+	diffFilter = delta --color-only
+[delta]
+	navigate = true
+# GitHub over HTTPS with gh's login. gh comes from mise; its shim survives gh upgrades.
+[credential "https://github.com"]
+	helper =
+	helper = !/home/shanab/.local/share/mise/shims/gh auth git-credential
+[credential "https://gist.github.com"]
+	helper =
+	helper = !/home/shanab/.local/share/mise/shims/gh auth git-credential

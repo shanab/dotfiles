@@ -1,5 +1,5 @@
 {
-  description = "Ahmed's machines: Home Manager on boxdesk (stock Omarchy)";
+  description = "Ahmed's machines: Home Manager on boxdesk (stock Omarchy) and boxai (Ubuntu)";
 
   inputs = {
     # Stable release; bump nixpkgs and Home Manager together.
@@ -15,7 +15,17 @@
     {
       homeConfigurations."shanab@boxdesk" = home-manager.lib.homeManagerConfiguration {
         pkgs = nixpkgs.legacyPackages.x86_64-linux;
-        modules = [ ./nix/boxdesk.nix ];
+        modules = [
+          ./nix/common.nix
+          ./nix/boxdesk.nix
+        ];
+      };
+      homeConfigurations."shanab@boxai" = home-manager.lib.homeManagerConfiguration {
+        pkgs = nixpkgs.legacyPackages.x86_64-linux;
+        modules = [
+          ./nix/common.nix
+          ./nix/boxai.nix
+        ];
       };
     };
 }

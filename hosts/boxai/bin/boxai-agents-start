@@ -1,0 +1,40 @@
+#!/usr/bin/env bash
+# Home Manager links it to ~/.local/bin/boxai-agents-start (dotfiles hosts/boxai/bin/).
+# Start herdr-core and the long-running Claude terminals on boxai.
+# Safe to run any time: a terminal that is already running claude is left alone.
+set -euo pipefail
+# PATH for the agents: ~/.local/bin, mise's shims, Home Manager's profile (dotfiles hosts/boxai/env.sh)
+export PATH="$HOME/.local/bin:$PATH"
+[ -r "$HOME/.config/shell/env.sh" ] && . "$HOME/.config/shell/env.sh"
+
+# Wait up to 2 minutes for the network, since Claude needs api.anthropic.com
+for _ in $(seq 1 24); do
+  # any HTTP answer means the network and DNS work
+  curl -sS -o /dev/null -m 5 https://api.anthropic.com/ 2>/dev/null && break
+  sleep 5
+done
+
+hc server start >/dev/null
+
+# ensure <name> <cwd> <command...>: run the command in a named terminal unless
+# that terminal is already running it. After a reboot, a kept terminal comes
+# back as a plain shell, so it is replaced.
+ensure() {
+  local name="$1" cwd="$2"; shift 2
+  local fg
+  fg=$(hc get "$name" --json 2>/dev/null | jq -r "select(.state==\"live\") | .foreground.name // empty" || true)
+  if [ "$fg" = "$(basename "$1")" ]; then
+    echo "$name: already running"
+    return
+  fi
+  hc kill "$name" >/dev/null 2>&1 || true
+  hc rm "$name" >/dev/null 2>&1 || true
+  # Terminals get herdr-core's environment, not ours: pass PATH so a server started
+  # before a PATH change still gives the new terminal the current one.
+  hc run --bg --keep --name "$name" --cwd "$cwd" env PATH="$PATH" "$@" >/dev/null
+  echo "$name: started"
+}
+
+ensure rc "$HOME/src" claude remote-control --name boxai --spawn same-dir
+# Discord butler: DMs to the boxai bot reach this session. The bot token is in ~/.claude/channels/discord/.env
+ensure discord "$HOME/src" claude --channels plugin:discord@claude-plugins-official

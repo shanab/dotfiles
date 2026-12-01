@@ -8,24 +8,11 @@ let
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
 in
 {
-  home.username = "shanab";
-  home.homeDirectory = "/home/shanab";
-  home.stateVersion = "26.05";
+  # The user, Nix housekeeping and shared CLI tools: common.nix.
 
-  programs.home-manager.enable = true;
-
-  # Non-NixOS host. No GUI apps come from Nix, so the host GPU setup isn't needed.
-  targets.genericLinux.enable = true;
-  targets.genericLinux.gpu.enable = false;
-
-  # Omarchy already ships man-db and shared-mime-info; one owner per tool.
-  programs.man.enable = false;
+  # Omarchy already ships shared-mime-info (man-db: common.nix); one owner per tool.
   xdg.mime.enable = false;
 
-  # CLI tools that Omarchy and mise don't already provide.
-  home.packages = with pkgs; [
-    nvd # readable diffs for `boxdesk plan home`
-  ];
 
   # The agent interface.
   home.file.".local/bin/boxdesk".source = link "hosts/boxdesk/bin/boxdesk";
@@ -58,25 +45,5 @@ in
     # Ghostty: the Mac's config and Catppuccin themes, with Linux changes on top.
     "ghostty/config".source = link "linux/ghostty/config";
     "ghostty/themes".source = link "ghostty/themes";
-  };
-
-  # Weekly cleanup: Home Manager generations older than 30 days, then the store.
-  systemd.user.services.nix-cleanup = {
-    Unit.Description = "Expire old Home Manager generations and collect Nix garbage";
-    Service = {
-      Type = "oneshot";
-      ExecStart = [
-        "${pkgs.home-manager}/bin/home-manager expire-generations '-30 days'"
-        "/nix/var/nix/profiles/default/bin/nix-collect-garbage"
-      ];
-    };
-  };
-  systemd.user.timers.nix-cleanup = {
-    Unit.Description = "Weekly Nix cleanup";
-    Timer = {
-      OnCalendar = "weekly";
-      Persistent = true;
-    };
-    Install.WantedBy = [ "timers.target" ];
   };
 }

@@ -1,0 +1,16 @@
+# apt packages on boxai on top of the Ubuntu 24.04 cloud image (baseline/apt-manual.txt).
+# One per line, with the reason. `boxai apply apt` installs what's missing; homelab's
+# terraform/cloud-init/boxai.yaml installs the same list when the VM is built.
+# Everything else comes from Home Manager or mise.
+qemu-guest-agent  # Proxmox: report the IP, clean shutdown from the host
+build-essential   # compilers for native npm and pip builds, Neovim's treesitter
+ca-certificates
+curl
+git
+htop
+jq                # the boxai tool and hooks use it before Home Manager is there
+ripgrep
+unzip
+zsh               # login shell; must be in /etc/shells, so not from Nix
+tailscale         # from Tailscale's apt repo (install.sh in cloud-init)
+tailscale-archive-keyring

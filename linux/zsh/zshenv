@@ -1,0 +1,6 @@
+# ~/.zshenv on Linux machines (Home Manager link). Every zsh reads it, interactive or not.
+# The rest of the zsh config lives in $ZDOTDIR (~/.config/zsh/.zshrc, from linux/zsh/zshrc).
+export ZDOTDIR="$HOME/.config/zsh"
+# PATH and the machine's environment, shared with bash and the agent services
+# (each host links its own file there, e.g. hosts/boxai/env.sh).
+[[ -r "$HOME/.config/shell/env.sh" ]] && source "$HOME/.config/shell/env.sh"

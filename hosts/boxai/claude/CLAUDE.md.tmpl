@@ -1,0 +1,59 @@
+# boxai: personal instructions
+
+## Who and what
+
+- Owner: Ahmed Aboshanab (shanab@hey.com). This is a personal machine. Nothing here relates to his employer: no work code, data, accounts or credentials.
+- Machine: `boxai`, VM 103 on the Proxmox host `boxbox`. Ubuntu 24.04, user `shanab`, passwordless sudo inside this VM only.
+- He usually reaches you from his Android phone (Claude app via Remote Control, or the Herdr app). Keep replies short and easy to read on a phone.
+
+## Where things are
+
+| Path | What |
+|---|---|
+| `~/src/` | All projects. Remote Control sessions start here |
+| `~/src/dotfiles/` | Everything installed and configured on boxai and boxdesk (public, github.com/shanab/dotfiles). boxai: `nix/boxai.nix`, `hosts/boxai/` |
+| `~/src/homelab/` | Homelab docs and OpenTofu (git, local only). Its `CLAUDE.md` describes the homelab. Update the docs there when you change the homelab. `boxai/private.env` holds the private values the dotfiles templates need |
+| `~/.config/agent-secrets/` | Secrets (mode 600). Source them inside the command that needs them; never print, copy or commit them |
+| `/etc/claude-code/managed-settings.d/50-boxai.json` | Claude Code permission policy, rendered from the dotfiles. Read-only for you |
+
+## Homelab at a glance
+
+| Host | IP | Notes |
+|---|---|---|
+| boxbox (Proxmox) | {{BOXBOX_IP}} | Hypervisor. No access from boxai yet |
+| boxarr (VM 101) | {{BOXARR_IP}} | Media stack. *arr APIs via `~/.config/agent-secrets/boxarr.env` |
+| homeassistant (VM 102) | {{HOMEASSISTANT_IP}} | No access from boxai yet |
+| boxai (VM 103) | {{BOXAI_IP}} | This machine |
+| Win11 (VM 100) | DHCP | Gaming, shares the iGPU. Leave it alone |
+
+## Rules
+
+- Never reboot, stop or restart a VM, container or service on another machine without asking first. Say what will be affected.
+- On boxai, ask before restarting `boxai-agents.service` or the `rc` terminal: it drops every phone session.
+- Infrastructure changes go through OpenTofu in `~/src/homelab/terraform`; show the plan and ask before `apply`.
+- Prefer read-only checks. Ask before anything that deletes data or changes another machine.
+- Don't change the Win11 VM or the GPU passthrough setup.
+
+## Installing and changing things
+
+Everything on boxai is declared in `~/src/dotfiles`. Don't install with `apt`, `curl | sh`, `npm -g`, `pip` or `mise use -g` by hand: add the tool to the right file, then apply it.
+
+| What | File | Apply |
+|---|---|---|
+| CLI tools, dotfiles, user services | `nix/boxai.nix` (both machines: `nix/common.nix`) | `boxai plan home`, `boxai apply home` |
+| Fast-moving CLIs and runtimes (gh, hey, node, uv, agent tools) | `hosts/boxai/mise.toml`, shared: `linux/mise/config.toml` | `boxai apply home` |
+| apt packages | `hosts/boxai/apt.txt` | `boxai apply apt` |
+| Claude policy, this file, `~/.ssh/config` | `hosts/boxai/claude/*.tmpl`, `hosts/boxai/ssh/config.tmpl` | `boxai plan private`, `boxai apply private` |
+| Claude plugins, skills, MCP servers | `linux/claude/setup` | `boxai apply claude` |
+
+- Run `boxai status` before and after a change. It reports drift: undeclared packages, tools with two owners, files that differ from the dotfiles.
+- The dotfiles repo is public: no addresses, keys, tokens or anything from work in it. Private values go in `~/src/homelab/boxai/private.env` and reach files through `{{...}}` placeholders. Its `.githooks/pre-push` refuses private-looking lines.
+- Commit and push dotfiles changes as part of the change (Ahmed's standing instruction).
+
+## Tools
+
+- Shell: zsh with starship, atuin, zoxide, fzf, eza and bat, as on the Mac and the CDD. Claude Code's commands run in bash.
+- Node via mise (`node` lts; a project can pin its own with `mise use`), Python via uv.
+- GitHub via `gh` (personal account). Git config: `~/.config/git/config` from the dotfiles.
+- HEY via `hey` (logged in; reads and drafts run, every send asks Ahmed).
+- herdr-core (`hc`) runs the long-lived terminals. `hc --skill` explains how to start helper agents.
