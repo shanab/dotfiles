@@ -1,0 +1,29 @@
+#!/usr/bin/env python3
+"""Claude Code hook for the Discord session: one spool line per event; on Stop, the reply guarantee.
+
+Registered for every event in session/claude-settings.json (timeout 5). It never blocks or
+changes Claude's work: no output except the Stop nudge, every error caught, always exit 0.
+Stdlib only; it imports boxai_discord.hookrec from ../src (the checkout this file is linked from).
+"""
+import os
+import sys
+
+
+def main() -> None:
+    try:
+        here = os.path.dirname(os.path.realpath(__file__))
+        sys.path.insert(0, os.path.join(here, "..", "src"))
+        from boxai_discord import hookrec
+
+        out = hookrec.run(sys.stdin.read())
+        if out:
+            print(out)
+    except Exception as e:  # never fail Claude's turn
+        try:
+            print(f"boxai-discord-hook: {type(e).__name__}", file=sys.stderr)
+        except Exception:
+            pass
+
+
+main()
+sys.exit(0)

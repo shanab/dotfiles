@@ -1,0 +1,28 @@
+# boxai-discord: the Discord companion (homelab docs/discord-companion-spec.md) and the voice hook
+# (docs/discord-voice-spec.md). Built and tested by Nix (nix/boxai/discord.nix: discord.py from nixpkgs,
+# pytest runs in the build, so `boxai plan home` fails when a test fails). The hooks are stdlib only.
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "boxai-discord"
+version = "0.1.0"
+description = "Discord companion for the Claude Code session on boxai"
+requires-python = ">=3.12"
+dependencies = ["discord.py>=2.4,<3"]
+
+[project.optional-dependencies]
+test = ["pytest>=8"]
+
+[project.scripts]
+boxai-discord = "boxai_discord.main:main"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.pytest.ini_options]
+# Default import mode and no tests/__init__.py, so tests/ and tests/voice/ each keep their own
+# conftest.py and helper module (discord_support.py, voice_support.py); `pytest` runs both suites.
+testpaths = ["tests"]
+pythonpath = ["src", "tests", "tests/voice"]

@@ -1,0 +1,119 @@
+#!/usr/bin/env bash
+# discord-session: owns the command line of the Claude Code session that the Discord plugin talks to
+# (homelab docs/discord-companion-spec.md, section 5). boxai-agents-start and boxai-discord use it.
+#
+#   discord-session start   [--resume <id> | --fresh]  no-op when claude already runs in the terminal
+#   discord-session restart [--resume <id> | --fresh]  default: resume the last session the companion saw
+#   discord-session stop                                end it; the watchdog leaves it stopped until start
+#   discord-session command [--resume <id> | --fresh]  print the command line, run nothing
+#
+# Environment (tests and test sessions): DISCORD_SESSION_TERMINAL (discord), DISCORD_SESSION_CWD (~/src),
+# BOXAI_DISCORD_STATE (~/.local/state/boxai-discord), BOXAI_DISCORD_SHARE (~/.local/share/boxai-discord),
+# DISCORD_STATE_DIR (passed to the plugin when set), DISCORD_SESSION_NAME (the terminal name).
+set -euo pipefail
+
+export PATH="$HOME/.local/bin:$PATH"
+if [[ -r "$HOME/.config/shell/env.sh" ]]; then . "$HOME/.config/shell/env.sh"; fi
+
+TERMINAL="${DISCORD_SESSION_TERMINAL:-discord}"
+NAME="${DISCORD_SESSION_NAME:-$TERMINAL}"
+CWD="${DISCORD_SESSION_CWD:-$HOME/src}"
+STATE="${BOXAI_DISCORD_STATE:-$HOME/.local/state/boxai-discord}"
+SHARE="${BOXAI_DISCORD_SHARE:-$HOME/.local/share/boxai-discord}"
+LABEL="boxai.launcher=discord-session"
+PLUGIN="plugin:discord@claude-plugins-official"
+
+die() { echo "discord-session: $*" >&2; exit 1; }
+
+# The program in the terminal: empty when the terminal is missing or finished,
+# "starting" while env hasn't become claude yet.
+foreground() {
+  hc get "$TERMINAL" --json 2>/dev/null |
+    jq -r 'select(.state != "finished") | .foreground.name // "starting"' 2>/dev/null || true
+}
+
+last_session() { jq -r '.tracker.session_id // empty' "$STATE/state.json" 2>/dev/null || true; }
+
+# Sets RESUME (a session id or empty) from --resume <id> / --fresh; $1 is the default when neither is given.
+RESUME=""
+parse_mode() {
+  local default="$1"; shift
+  RESUME="$default"
+  while (($#)); do
+    case "$1" in
+      --resume) [[ -n "${2:-}" ]] || die "--resume needs a session id"; RESUME="$2"; shift 2 ;;
+      --fresh) RESUME=""; shift ;;
+      *) die "unknown option: $1" ;;
+    esac
+  done
+  [[ -z "$RESUME" || "$RESUME" =~ ^[0-9a-f-]{36}$ ]] || die "not a session id: $RESUME"
+}
+
+command_line() {
+  local -a cmd=(env "PATH=$PATH" "BOXAI_DISCORD_STATE=$STATE")
+  [[ -n "${DISCORD_STATE_DIR:-}" ]] && cmd+=("DISCORD_STATE_DIR=$DISCORD_STATE_DIR")
+  cmd+=(claude --name "$NAME"
+    --channels "$PLUGIN"
+    --settings "$SHARE/claude-settings.json"
+    --append-system-prompt-file "$SHARE/discord-instructions.md"
+    --permission-mode auto)
+  [[ -n "$RESUME" ]] && cmd+=(--resume "$RESUME")
+  # A list, so it goes last
+  cmd+=(--disallowedTools AskUserQuestion EnterPlanMode ExitPlanMode)
+  printf '%s\0' "${cmd[@]}"
+}
+
+launch() {
+  mkdir -p -m 700 "$STATE"
+  rm -f "$STATE/stopped"
+  hc kill "$TERMINAL" >/dev/null 2>&1 || true
+  hc rm "$TERMINAL" >/dev/null 2>&1 || true
+  local -a cmd
+  mapfile -d '' cmd < <(command_line)
+  hc run --bg --keep --no-parent --name "$TERMINAL" --cwd "$CWD" --label "$LABEL" "${cmd[@]}" >/dev/null
+  echo "$TERMINAL: started${RESUME:+ (resuming $RESUME)}"
+}
+
+stop_it() {
+  local i
+  hc kill "$TERMINAL" >/dev/null 2>&1 || true
+  for i in $(seq 1 30); do
+    [[ -z "$(foreground)" ]] && break
+    sleep 0.5
+  done
+  [[ -z "$(foreground)" ]] || die "$TERMINAL didn't stop"
+  hc rm "$TERMINAL" >/dev/null 2>&1 || true
+}
+
+case "${1:-}" in
+  start)
+    shift
+    parse_mode "" "$@"
+    case "$(foreground)" in
+      "" | bash | zsh | sh | dash) launch ;;  # missing, finished, or a kept terminal back as a shell
+      *) echo "$TERMINAL: already running ($(foreground))" ;;
+    esac
+    ;;
+  restart)
+    shift
+    parse_mode "$(last_session)" "$@"
+    stop_it
+    launch
+    ;;
+  stop)
+    mkdir -p -m 700 "$STATE"
+    touch "$STATE/stopped"  # before the kill, so the watchdog doesn't restart it
+    stop_it
+    echo "$TERMINAL: stopped"
+    ;;
+  command)
+    shift
+    parse_mode "" "$@"
+    command_line | tr '\0' ' '
+    echo
+    ;;
+  *)
+    sed -n '5,9p' "$0" | sed 's/^# \{0,1\}//'
+    exit 2
+    ;;
+esac

@@ -27,7 +27,7 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | File | What |
 |---|---|
 | `bin/boxai` | The agent interface: `status`, `plan`, `apply`, `rollback` |
-| `bin/boxai-agents-start` | Run by `boxai-agents.service` at boot: herdr-core, then the `rc` and `discord` terminals. Safe to rerun |
+| `bin/boxai-agents-start` | Run by `boxai-agents.service` at boot: herdr-core, then the `rc` terminal and `discord-session start`. Safe to rerun |
 | `bin/boxai-herdr-server` | Run by `herdr-server.service` (`../../nix/boxai/herdr.nix`): the herdr server boxdesk's herdr opens as the machine boxai. Restarting it ends its panes |
 | `bin/hey-login` | HEY sign-in without a browser on boxai |
 | `bin/boxai-backup` | The daily encrypted off-site backup, run by `boxai-backup.timer` at 07:30 (`../../nix/boxai/backup.nix`): restic to the Hetzner Storage Box (`Host storagebox`), with a checked copy of finance-tracker's database; on Sundays retention and `restic check`. Password in `~/.config/agent-secrets/restic.env`. Tests: `bin/test_boxai_backup.py` |
@@ -41,3 +41,4 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | `claude/CLAUDE.md.tmpl` | `~/.claude/CLAUDE.md` |
 | `ssh/config.tmpl` | `~/.ssh/config` |
 | `ssh/authorized_keys.tmpl` | `~/.ssh/authorized_keys`: every key boxai accepts. Public keys only, so they can live in this repo |
+| `discord/` | The Discord companion: `discord-session` (the `discord` terminal's command line), the Claude Code hook, `boxai-discord.service` (`../../nix/boxai/discord.nix`). See `discord/README.md` |

@@ -41,5 +41,6 @@ ensure() {
 }
 
 ensure rc "$HOME/src" claude remote-control --name boxai --spawn same-dir
-# Discord butler: DMs to the boxai bot reach this session. The bot token is in ~/.claude/channels/discord/.env
-ensure discord "$HOME/src" claude --channels plugin:discord@claude-plugins-official
+# Discord butler: DMs to the boxai bot reach this session (bot token in ~/.claude/channels/discord/.env).
+# discord-session owns its command line and leaves a running session alone (hosts/boxai/discord/).
+discord-session start

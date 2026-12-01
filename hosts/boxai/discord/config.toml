@@ -1,0 +1,29 @@
+# ~/.config/boxai-discord/config.toml (linked from the dotfiles). No secrets: the bot token and the
+# owner come from the plugin's own files at run time. Every key is optional; these are the defaults.
+terminal = "discord"
+access_file = "~/.claude/channels/discord/access.json"
+token_file = "~/.claude/channels/discord/.env"
+watchdog = true
+
+[timing]
+progress_after_s = 45
+progress_edit_every_s = 10
+blocked_notice_after_s = 20
+approval_relay_check_s = 30
+restart_after_s = 30
+plugin_missing_after_s = 60
+back_within_s = 90
+max_restarts = 3
+restart_window_min = 30
+
+[screen]
+notice_lines = 15
+default_lines = 25
+max_lines = 60
+
+# [voice]  # Discord voice messages (hook/boxai-discord-voice); all optional
+# model = "~/.local/share/whisper.cpp/ggml-small.bin"
+# language = "en"  # "auto" detects it per message
+# threads = 4
+# max_seconds = 300  # 1 to 600
+# show_transcript = true  # the Heard reply
