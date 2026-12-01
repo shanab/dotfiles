@@ -7,6 +7,7 @@
 [tools]
 gh = "latest"
 hey-cli = "latest" # HEY. Sign in with hey-login (hosts/boxai/bin)
+herdr = "latest" # server for boxdesk's herdr (../../nix/boxai/herdr.nix). Not herdr-core (hc)
 node = "lts"
 uv = "latest"
 

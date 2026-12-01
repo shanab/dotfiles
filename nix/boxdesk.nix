@@ -8,6 +8,8 @@ let
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
 in
 {
+  imports = [ ./boxdesk/herdr.nix ];
+
   # The user, Nix housekeeping and shared CLI tools: common.nix.
 
   # Omarchy already ships shared-mime-info (man-db: common.nix); one owner per tool.

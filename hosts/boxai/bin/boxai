@@ -92,7 +92,7 @@ unmanaged_local_bin() { # files in ~/.local/bin that neither Home Manager nor a 
 }
 
 status_json() {
-  local hm_gen lock_age uncommitted undeclared missing dupes local_bin priv mise_missing upgrades failed_user terminals
+  local hm_gen lock_age uncommitted undeclared missing dupes local_bin priv mise_missing upgrades failed_user terminals herdr
   hm_gen=$(readlink -f "$HM_PROFILE" 2>/dev/null || echo "")
   lock_age=$(jq -r '.nodes.nixpkgs.locked.lastModified // empty' "$REPO/flake.lock" 2>/dev/null || true)
   [[ -n $lock_age ]] && lock_age=$(( ($(date +%s) - lock_age) / 86400 )) || lock_age=null
@@ -106,12 +106,15 @@ status_json() {
   upgrades=$(apt list --upgradable 2>/dev/null | grep -c / || true)
   failed_user=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | lines_json)
   terminals=$( (have hc && hc ls --json 2>/dev/null | jq -c '[.terminals[] | {name, state, status}]') || echo null)
+  # herdr (not herdr-core): the server boxdesk's herdr connects to (nix/boxai/herdr.nix)
+  herdr=$(jq -n --arg v "$(herdr --version 2>/dev/null | awk '{print $2}' || true)" \
+    --arg s "$(systemctl --user is-active herdr-server 2>/dev/null || true)" '{version: ($v | if . == "" then null else . end), server: $s}')
   jq -n \
     --arg hm_gen "$hm_gen" --argjson lock_age "$lock_age" \
     --argjson uncommitted "$uncommitted" --argjson undeclared "$undeclared" --argjson missing "$missing" \
     --argjson dupes "$dupes" --argjson local_bin "$local_bin" --argjson priv "$priv" \
     --argjson mise_missing "$mise_missing" --argjson upgrades "${upgrades:-0}" \
-    --argjson failed_user "$failed_user" --argjson terminals "${terminals:-null}" \
+    --argjson failed_user "$failed_user" --argjson terminals "${terminals:-null}" --argjson herdr "$herdr" \
     --arg reboot "$([[ -e /var/run/reboot-required ]] && echo true || echo false)" \
     --argjson free_gib "$(df -BG --output=avail / | tail -1 | tr -dc '0-9')" \
     '{
@@ -121,6 +124,7 @@ status_json() {
               tools_with_two_owners: $dupes, unmanaged_local_bin: $local_bin,
               private_files_differ: $priv, mise_missing: $mise_missing},
       terminals: $terminals,
+      herdr: $herdr,
       failed_units: {user: $failed_user},
       free_space_gib: $free_gib
     }'

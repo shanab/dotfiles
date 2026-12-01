@@ -1,13 +1,16 @@
 # Packages added on top of stock Omarchy on boxdesk.
 #
-# This package installs nothing itself; its depends list is the declaration.
-# Add a package: append it to depends with a reason, bump pkgrel, run
-# `boxdesk apply pkgs`. Remove one: delete the line and bump pkgrel; the next
-# `omarchy update` removes it as an orphan.
+# Its depends list is the declaration. Add a package: append it to depends with a
+# reason, bump pkgrel, run `boxdesk apply pkgs`. Remove one: delete the line and bump
+# pkgrel; the next `omarchy update` removes it as an orphan.
+#
+# It installs one file: /usr/lib/sysusers.d/shanab-boxdesk.conf (shanab-boxdesk.sysusers),
+# the groups shanab needs, which pacman's sysusers hook applies. Change it: edit the file,
+# update sha256sums (`makepkg -g`), bump pkgrel.
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=3
+pkgrel=4
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -19,4 +22,11 @@ depends=(
   openbsd-netcat   # Zed needs a netcat; named so pacman doesn't stop to ask which one
   ghostty          # terminal, same as the Mac (cmux runs Ghostty); config from the dotfiles
   ttf-jetbrains-mono # the Mac's terminal font (Omarchy ships only the Nerd Font variant)
+  ssh-tpm-agent    # boxdesk's key for boxai lives in the vTPM (homelab docs/boxdesk-herdr-on-boxai-spec.md)
 )
+source=('shanab-boxdesk.sysusers')
+sha256sums=('fd0e54c5369e430ba8704d761642119bfe26cc850a6c814b0c077c4061328fc6')
+
+package() {
+  install -Dm644 shanab-boxdesk.sysusers "$pkgdir/usr/lib/sysusers.d/shanab-boxdesk.conf"
+}

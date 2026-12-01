@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# Home Manager links it to ~/.local/bin/boxai-herdr-server (dotfiles hosts/boxai/bin/).
+# The herdr server (session "default") that boxdesk's herdr opens as the saved machine boxai.
+# Run by the user unit herdr-server.service (nix/boxai/herdr.nix). Panes inherit this
+# environment, so it loads boxai's full PATH first (mise's shims for herdr and claude).
+set -euo pipefail
+export PATH="$HOME/.local/bin:$PATH"
+. "$HOME/.config/shell/env.sh"
+exec herdr server

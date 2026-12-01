@@ -6,7 +6,7 @@
 Prints TEMPLATE with every {{KEY}} replaced by KEY's value from PRIVATE_ENV (KEY=value
 lines; HOME comes from the environment). This repo is public, so templates carry the
 placeholders and the private homelab repo carries the values. Used by `boxai apply
-private`. Tests: test_render_private.py.
+private` and `boxdesk apply private`. Tests: test_render_private.py.
 
 Refuses, printing nothing on stdout and exiting 1, when:
   - a {{KEY}} has no value, or an empty one;

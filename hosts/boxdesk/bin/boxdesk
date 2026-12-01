@@ -2,12 +2,13 @@
 # boxdesk: the agent interface to this machine. See ../AGENTS.md.
 #
 #   boxdesk status [--json]
-#   boxdesk plan  home|pkgs|os
-#   boxdesk apply home|pkgs|os
+#   boxdesk plan  home|pkgs|os|private
+#   boxdesk apply home|pkgs|os|private
 #   boxdesk rollback home
 #
 # status and plan never change anything. apply pkgs|os need a sudo window
-# (omarchy-sudo-passwordless) that Ahmed opens himself.
+# (omarchy-sudo-passwordless) that Ahmed opens himself. private renders ~/.ssh/config from
+# hosts/boxdesk/ssh/config.tmpl with values from the homelab repo (boxdesk/private.env).
 set -euo pipefail
 
 # Non-interactive SSH sessions don't load Omarchy's environment, and Omarchy's
@@ -28,6 +29,8 @@ META="$HOST/pacman/shanab-boxdesk"
 AUR_LIST="$HOST/pacman/aur.txt"
 BASELINE="$HOST/baseline/pacman-explicit.txt"
 HM_PROFILE="$HOME/.local/state/nix/profiles/home-manager"
+PRIVATE="${BOXDESK_PRIVATE:-$HOME/src/homelab/boxdesk/private.env}"
+STATE="$HOME/.local/state/boxdesk"
 REBOOT_PKGS='^(linux|linux-omarchy|linux-firmware.*|hyprland|mesa|systemd|amd-ucode)$'
 
 die() { echo "boxdesk: $*" >&2; exit 1; }
@@ -42,9 +45,45 @@ declared_pkgs() { # meta-package depends + AUR list, names only
 
 pending_arch_updates() { have checkupdates && checkupdates 2>/dev/null | awk '{print $1}' || true; }
 
+# target|template|mode
+private_files() {
+  cat <<EOF
+$HOME/.ssh/config|$HOST/ssh/config.tmpl|600
+EOF
+}
+
+# render TEMPLATE: print it with {{KEY}} replaced from $PRIVATE (and HOME); fail on unknown keys
+render() {
+  [[ -r $PRIVATE ]] || die "no private values at $PRIVATE (see hosts/boxdesk/private.env.example)"
+  "$REPO/linux/bin/render-private" "$PRIVATE" "$1"
+}
+
+private_drift() { # targets whose installed content differs from the rendered template
+  local target tmpl mode
+  while IFS='|' read -r target tmpl mode; do
+    if ! cmp -s <(render "$tmpl" 2>/dev/null) "$target" 2>/dev/null; then echo "$target"; fi
+  done < <(private_files)
+  return 0
+}
+
+# boxdesk's key for boxai lives in the vTPM, served by ssh-tpm-agent (homelab
+# docs/boxdesk-herdr-on-boxai-spec.md). The agent is asked only once the TPM exists.
+boxai_key_json() {
+  local tpm=false tss=false socket loaded=false keys
+  [[ -e /dev/tpmrm0 ]] && tpm=true
+  [[ " $(id -nG "$(id -un)") " == *" tss "* ]] && tss=true
+  socket=$(systemctl --user is-active ssh-tpm-agent.socket 2>/dev/null || true)
+  if [[ $tpm == true && $socket == active ]]; then
+    keys=$(SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-tpm-agent.sock" ssh-add -L 2>/dev/null || true)
+    [[ $'\n'$keys$'\n' == *" boxdesk-tpm@boxai"$'\n'* ]] && loaded=true
+  fi
+  jq -n --argjson tpm "$tpm" --argjson tss "$tss" --arg socket "$socket" --argjson loaded "$loaded" \
+    '{tpm: $tpm, shanab_in_tss: $tss, agent_socket: $socket, loaded_by_agent: $loaded}'
+}
+
 status_json() {
   local channel version omarchy_updates arch_updates reboot_pkgs migrations snapshots \
-    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window
+    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window priv boxai_key
   version=$(omarchy-version 2>/dev/null || echo unknown)
   channel=$(omarchy-version-channel 2>/dev/null || echo unknown)
   # Both commands exit 0 only when something is pending, and print a message otherwise.
@@ -76,6 +115,8 @@ status_json() {
   failed_user=$(systemctl --user --failed --plain --no-legend 2>/dev/null | awk '{print $1}' | lines_json)
   free_gib=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
   sudo -n true 2>/dev/null && sudo_window=true || sudo_window=false
+  priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
+  boxai_key=$(boxai_key_json)
 
   jq -n \
     --arg version "$version" --arg channel "$channel" \
@@ -85,6 +126,7 @@ status_json() {
     --argjson dotfile_drift "$dotfile_drift" --argjson pkg_drift "$pkg_drift" --argjson dupes "$dupes" \
     --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
     --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
+    --argjson priv "$priv" --argjson boxai_key "$boxai_key" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
     --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
@@ -94,7 +136,9 @@ status_json() {
       kernel: {running: $kernel_running, reboot_needed: ($kernel_reboot == "true")},
       snapshots: $snapshots,
       home_manager: {generation: $hm_gen, flake_lock_age_days: $lock_age},
-      drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes},
+      drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes,
+              private_files_differ: $priv},
+      boxai_key: $boxai_key,
       failed_units: {system: $failed_sys, user: $failed_user},
       free_space_gib: $free_gib,
       sudo_window: $sudo_window
@@ -121,7 +165,17 @@ plan() {
         echo "REBOOT NEEDED afterwards (means rebooting boxbox): $(pending_arch_updates | grep -E "$REBOOT_PKGS" | tr '\n' ' ')"
       fi
       ;;
-    *) die "plan home|pkgs|os" ;;
+    private)
+      local target tmpl mode
+      while IFS='|' read -r target tmpl mode; do
+        if [[ -e $target ]]; then
+          diff -u --label "$target" --label "rendered ${tmpl#"$REPO"/}" "$target" <(render "$tmpl") || true
+        else
+          echo "+ $target (new)"
+        fi
+      done < <(private_files)
+      ;;
+    *) die "plan home|pkgs|os|private" ;;
   esac
 }
 
@@ -146,7 +200,22 @@ apply() {
       omarchy-update-analyze-logs || true
       [[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo "REBOOT NEEDED (means rebooting boxbox). Tell Ahmed." || true
       ;;
-    *) die "apply home|pkgs|os" ;;
+    private)
+      local target tmpl mode out stamp
+      stamp=$(date +%Y%m%d-%H%M%S)
+      mkdir -p "$STATE/backups"
+      while IFS='|' read -r target tmpl mode; do
+        out=$(mktemp)
+        render "$tmpl" >"$out"
+        if cmp -s "$out" "$target" 2>/dev/null; then rm -f "$out"; echo "unchanged: $target"; continue; fi
+        [[ -e $target ]] && install -m 600 "$target" "$STATE/backups/$(basename "$target").$stamp"
+        install -d -m 700 "$(dirname "$target")"
+        install -m "$mode" "$out" "$target"
+        rm -f "$out"
+        echo "installed: $target"
+      done < <(private_files)
+      ;;
+    *) die "apply home|pkgs|os|private" ;;
   esac
 }
 
@@ -163,5 +232,5 @@ case "${1:-}" in
   plan) plan "${2:-}" ;;
   apply) apply "${2:-}" ;;
   rollback) rollback "${2:-}" ;;
-  *) sed -n '2,10p' "$0"; exit 2 ;;
+  *) sed -n '2,11p' "$0"; exit 2 ;;
 esac
