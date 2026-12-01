@@ -1,0 +1,445 @@
+#!/usr/bin/python3
+"""boxai-discord-voice: Claude Code UserPromptSubmit hook for Discord voice messages.
+
+Homelab docs/discord-voice-spec.md, section 3. When a prompt is a Discord channel event
+that lists an audio attachment, the hook asks Discord's API (with the bot token) whether
+it's a voice message from an allowlisted user in an allowed chat. If so, it reacts 🎧,
+downloads the clip from Discord's CDN into a fresh 700 folder, transcribes it with
+voice/transcribe.py, deletes the folder, posts "🎧 Heard: <words>" as a reply, and hands
+Claude the words as additionalContext. On failure it reacts ⚠ and tells Claude why.
+
+Anything else (typed prompts, text messages, other audio files) leaves it silent: no
+output, no API call. It always exits 0, so it can't block a turn. Logs go to stderr,
+without message text or the token.
+
+    boxai-discord-voice            the hook: event JSON on stdin, hook JSON on stdout
+    boxai-discord-voice --check    JSON: are ffmpeg, whisper-cli and the model there
+
+Standard library only, Python 3.11 or later. /usr/bin/python3 rather than env: the hook
+runs in every session's working directory, where a mise-pinned Python might be missing.
+"""
+
+from __future__ import annotations
+
+import html
+import json
+import os
+import re
+import shutil
+import sys
+import tempfile
+import threading
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "voice"))
+import transcribe as voice  # noqa: E402
+
+API = "https://discord.com/api/v10"
+CDN = ("https://cdn.discordapp.com/", "https://media.discordapp.net/")
+USER_AGENT = "DiscordBot (https://github.com/shanab/dotfiles, 1)"
+STATE_DIR = "~/.claude/channels/discord"   # the plugin's; DISCORD_STATE_DIR overrides, as for the plugin
+CACHE = "~/.cache/boxai-discord/voice"
+VOICE_FLAG = 1 << 13                       # Discord's IS_VOICE_MESSAGE message flag
+MAX_BYTES = 25 * 1024 * 1024               # the plugin's attachment limit
+BUDGET = 170.0                             # Claude Code cancels the hook at 180 s and drops its output
+API_TIMEOUT = 10.0
+DOWNLOAD_TIMEOUT = 30.0
+TYPING_EVERY = 8.0                         # Discord shows "typing…" for 10 s per call
+HEARD = "🎧 Heard: "
+HEARD_LIMIT = 1900
+HEARD_CUT = "… (cut here; Claude has all of it)"
+CONTEXT_WORDS_LIMIT = 8000                 # Claude Code caps additionalContext at 10,000 characters
+MAX_TAGS = 3
+LISTENING = "🎧"
+FAILED = "⚠️"
+DM, THREADS = 1, (10, 11, 12)              # Discord channel types
+
+SOURCES = {"plugin:discord:discord", "discord"}
+TAG = re.compile(r'<channel((?:\s+[A-Za-z_][\w-]*="[^"]*")*)\s*>')
+ATTR = re.compile(r'([A-Za-z_][\w-]*)="([^"]*)"')
+SNOWFLAKE = re.compile(r"^[0-9]{15,22}$")
+
+
+def log(text: str) -> None:
+    print(f"boxai-discord-voice: {text}", file=sys.stderr, flush=True)
+
+
+# --- the prompt ---------------------------------------------------------------------------
+
+def audio_tags(prompt: str) -> list[dict]:
+    """The Discord channel tags in `prompt` that list an audio attachment.
+
+    Only a prompt that starts with a channel tag counts; the plugin's tag carries chat_id,
+    message_id, user_id and, for attachments, `attachments="name (type, size); …"`.
+    Discord's API decides afterwards whether a tag is real.
+    """
+    if not prompt.lstrip().startswith("<channel"):
+        return []
+    tags, seen = [], set()
+    for m in TAG.finditer(prompt):
+        attrs = {k: html.unescape(v) for k, v in ATTR.findall(m.group(1))}
+        if attrs.get("source") not in SOURCES or "audio/" not in attrs.get("attachments", ""):
+            continue
+        if not all(SNOWFLAKE.match(attrs.get(k, "")) for k in ("chat_id", "message_id")):
+            continue
+        if attrs["message_id"] not in seen:
+            seen.add(attrs["message_id"])
+            tags.append(attrs)
+    return tags[:MAX_TAGS]
+
+
+# --- Discord ------------------------------------------------------------------------------
+
+class DiscordError(RuntimeError):
+    pass
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """The API isn't followed anywhere: urllib would carry the Authorization header along."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+class _CdnOnly(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        if not newurl.startswith(CDN):
+            raise voice.VoiceError("Discord's CDN sent the clip somewhere else")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+class Discord:
+    """The few REST calls the hook makes, as the bot. The token goes only to API."""
+
+    def __init__(self, token: str):
+        self._token = token
+        self._opener = urllib.request.build_opener(_NoRedirect)
+
+    def call(self, method: str, path: str, body: dict | None = None):
+        data = b"" if body is None and method in ("POST", "PUT") else None
+        headers = {"Authorization": f"Bot {self._token}", "User-Agent": USER_AGENT}
+        if body is not None:
+            data = json.dumps(body).encode()
+            headers["Content-Type"] = "application/json"
+        for attempt in (1, 2):
+            req = urllib.request.Request(API + path, data=data, method=method, headers=headers)
+            try:
+                with self._opener.open(req, timeout=API_TIMEOUT) as r:
+                    raw = r.read()
+                return json.loads(raw) if raw else None
+            except urllib.error.HTTPError as e:
+                wait = _retry_after(e) if e.code == 429 else None
+                if attempt == 1 and wait is not None and wait <= 5:
+                    time.sleep(wait)
+                    continue
+                raise DiscordError(f"Discord answered {e.code} to {method} {_route(path)}") from None
+            except (urllib.error.URLError, OSError, ValueError) as e:
+                reason = getattr(e, "reason", None) or type(e).__name__
+                raise DiscordError(f"couldn't reach Discord ({reason})") from None
+        raise DiscordError("Discord kept rate-limiting")
+
+    def quietly(self, method: str, path: str, body: dict | None = None) -> bool:
+        """call(), for the calls whose failure changes nothing (reactions, typing)."""
+        try:
+            self.call(method, path, body)
+            return True
+        except DiscordError as e:
+            log(str(e))
+            return False
+
+    def react(self, chat: str, message: str, emoji: str) -> bool:
+        return self.quietly("PUT", f"/channels/{chat}/messages/{message}/reactions/{_emoji(emoji)}/@me")
+
+    def unreact(self, chat: str, message: str, emoji: str) -> bool:
+        return self.quietly("DELETE", f"/channels/{chat}/messages/{message}/reactions/{_emoji(emoji)}/@me")
+
+    def typing(self, chat: str) -> bool:
+        return self.quietly("POST", f"/channels/{chat}/typing")
+
+    def reply(self, chat: str, message: str, text: str) -> bool:
+        """Post `text` as a reply to `message`; nothing in it can mention anyone."""
+        return self.quietly("POST", f"/channels/{chat}/messages", {
+            "content": text,
+            "allowed_mentions": {"parse": [], "replied_user": False},
+            "message_reference": {"message_id": message, "fail_if_not_exists": False},
+        })
+
+
+def _emoji(emoji: str) -> str:
+    return urllib.parse.quote(emoji, safe="")
+
+
+def _route(path: str) -> str:
+    return re.sub(r"/[0-9]{15,22}", "/:id", path)
+
+
+def _retry_after(e: urllib.error.HTTPError) -> float | None:
+    try:
+        return float(json.loads(e.read() or b"{}").get("retry_after"))
+    except (ValueError, TypeError, AttributeError, OSError):
+        return None
+
+
+class Typing:
+    """Keeps "typing…" in the chat while the hook works."""
+
+    def __init__(self, discord: Discord, chat: str):
+        self._discord, self._chat = discord, chat
+        self._stop = threading.Event()
+        self._thread = threading.Thread(target=self._run, daemon=True)
+
+    def __enter__(self):
+        self._thread.start()
+        return self
+
+    def __exit__(self, *exc):
+        self._stop.set()
+        self._thread.join(timeout=1)
+
+    def _run(self):
+        while not self._stop.is_set():
+            self._discord.typing(self._chat)
+            self._stop.wait(TYPING_EVERY)
+
+
+# --- the plugin's files -------------------------------------------------------------------
+
+def state_dir(env=os.environ) -> Path:
+    return Path(os.path.expanduser(env.get("DISCORD_STATE_DIR") or STATE_DIR))
+
+
+def load_token(state: Path, env=os.environ) -> str | None:
+    """The bot token as the plugin finds it: the real environment wins over its .env."""
+    if env.get("DISCORD_BOT_TOKEN"):
+        return env["DISCORD_BOT_TOKEN"]
+    try:
+        for line in (state / ".env").read_text().splitlines():
+            m = re.match(r"^(\w+)=(.*)$", line)
+            if m and m.group(1) == "DISCORD_BOT_TOKEN" and m.group(2):
+                return m.group(2)
+    except OSError:
+        pass
+    return None
+
+
+def load_access(state: Path) -> tuple[set[str], set[str]]:
+    """allowFrom and the guild channels in `groups` from the plugin's access.json."""
+    try:
+        access = json.loads((state / "access.json").read_text())
+        return ({str(u) for u in access.get("allowFrom") or []},
+                {str(c) for c in (access.get("groups") or {})})
+    except (OSError, ValueError, AttributeError, TypeError):
+        return set(), set()
+
+
+# --- one voice message --------------------------------------------------------------------
+
+def voice_clip(msg: dict, channel: dict, tag: dict, allow: set[str], groups: set[str]) -> dict | None:
+    """The clip of `msg` if it's a voice message to transcribe, else None (not ours to touch)."""
+    author = str((msg.get("author") or {}).get("id") or "")
+    if author not in allow or (tag.get("user_id") and tag["user_id"] != author):
+        log(f"message {tag['message_id']}: not from an allowlisted user; left alone")
+        return None
+    if str(msg.get("id")) != tag["message_id"] or str(msg.get("channel_id")) != tag["chat_id"]:
+        return None
+    kind = channel.get("type")
+    if kind == DM:
+        if author not in {str(r.get("id")) for r in channel.get("recipients") or []}:
+            return None
+    elif str(channel.get("parent_id") if kind in THREADS else channel.get("id")) not in groups:
+        # a guild channel counts only when the plugin listens there; a thread by its parent
+        log(f"message {tag['message_id']}: channel isn't in access.json; left alone")
+        return None
+    if not int(msg.get("flags") or 0) & VOICE_FLAG:
+        return None  # an attached audio file: Claude handles it as before (decision 4)
+    clips = msg.get("attachments") or []
+    if len(clips) != 1 or not str(clips[0].get("content_type") or "").startswith("audio/"):
+        return None
+    return clips[0]
+
+
+def check_limits(clip: dict, settings: voice.Settings) -> None:
+    seconds = clip.get("duration_secs")
+    if isinstance(seconds, (int, float)) and seconds > settings.max_seconds:
+        raise voice.VoiceError(f"the clip is {_length(seconds)} long; the limit is {_length(settings.max_seconds)}")
+    if (clip.get("size") or 0) > MAX_BYTES:
+        raise voice.VoiceError(f"the clip is larger than {MAX_BYTES // (1024 * 1024)} MB")
+    if not str(clip.get("url") or "").startswith(CDN):
+        raise voice.VoiceError("the clip isn't on Discord's CDN")
+
+
+def _length(seconds: float) -> str:
+    return f"{seconds:.0f} s" if seconds < 60 else f"{round(seconds / 60):.0f} min"
+
+
+def download(url: str, dest: Path, deadline: float) -> None:
+    """The clip from Discord's CDN, without the token, at most MAX_BYTES, within DOWNLOAD_TIMEOUT."""
+    if not url.startswith(CDN):
+        raise voice.VoiceError("the clip isn't on Discord's CDN")
+    end = min(deadline, time.monotonic() + DOWNLOAD_TIMEOUT)
+    opener = urllib.request.build_opener(_CdnOnly)
+    total = 0
+    try:
+        with opener.open(urllib.request.Request(url, headers={"User-Agent": USER_AGENT}),
+                         timeout=max(1.0, end - time.monotonic())) as r, open(dest, "xb") as f:
+            while chunk := r.read(64 * 1024):
+                total += len(chunk)
+                if total > MAX_BYTES:
+                    raise voice.VoiceError(f"the clip is larger than {MAX_BYTES // (1024 * 1024)} MB")
+                if time.monotonic() > end:
+                    raise voice.VoiceError(f"the download took longer than {DOWNLOAD_TIMEOUT:.0f} s")
+                f.write(chunk)
+    except urllib.error.HTTPError as e:
+        raise voice.VoiceError(f"Discord's CDN answered {e.code}") from None
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        reason = getattr(e, "reason", None) or type(e).__name__
+        raise voice.VoiceError(f"couldn't download the clip ({reason})") from None
+    if total == 0:
+        raise voice.VoiceError("Discord sent an empty clip")
+
+
+def fetch_and_transcribe(clip: dict, settings: voice.Settings, deadline: float) -> tuple[str, float]:
+    """Download into a fresh 700 folder, transcribe, and remove the folder whatever happens."""
+    cache = Path(os.path.expanduser(CACHE))
+    try:
+        cache.mkdir(mode=0o700, parents=True, exist_ok=True)
+        workdir = Path(tempfile.mkdtemp(prefix="clip-", dir=cache))
+    except OSError as e:
+        raise voice.VoiceError(f"couldn't make a folder for the clip ({e.strerror or e})") from None
+    try:
+        suffix = re.sub(r"[^a-z0-9]", "", Path(str(clip.get("filename") or "")).suffix.lower())[:5]
+        audio = workdir / f"clip.{suffix or 'audio'}"
+        download(str(clip["url"]), audio, deadline)
+        return voice.transcribe(audio, settings, deadline)
+    finally:
+        shutil.rmtree(workdir, ignore_errors=True)
+
+
+def heard_text(words: str) -> str:
+    """The "Heard" post, at most HEARD_LIMIT characters, cut at a space when it's longer."""
+    text = HEARD + words
+    if len(text) <= HEARD_LIMIT:
+        return text
+    cut = text[: HEARD_LIMIT - len(HEARD_CUT)]
+    space = cut.rfind(" ", len(HEARD))
+    return (cut[:space] if space > 0 else cut).rstrip() + HEARD_CUT
+
+
+def language_name(code: str) -> str:
+    return {"en": "English", "auto": "language detected per message"}.get(code, f"language {code}")
+
+
+def success_note(words: str, seconds: float, settings: voice.Settings, posted: bool, where: str) -> str:
+    if len(words) > CONTEXT_WORDS_LIMIT:
+        words = words[:CONTEXT_WORDS_LIMIT] + " … (the rest was cut)"
+    head = (f"Ahmed sent a voice message ({seconds:.0f} s). Transcribed on boxai by whisper.cpp "
+            f"({language_name(settings.language)}); a word may be off.")
+    if posted:
+        return (f"{head} His words, already shown to him in the {where}: «{words}». "
+                "Answer it as if he had typed it; don't repeat the transcript.")
+    if settings.show_transcript:
+        return (f"{head} His words: «{words}». Showing them to him failed, so start your reply with "
+                "one line quoting what you heard, then answer it as if he had typed it.")
+    return f"{head} His words: «{words}». Answer it as if he had typed it."
+
+
+def failure_note(reason: str) -> str:
+    return (f"Ahmed sent a voice message, but it couldn't be transcribed: {reason}. "
+            "Tell him in one line and ask him to type it or try again.")
+
+
+def handle_one(discord: Discord, tag: dict, allow: set[str], groups: set[str],
+               settings: voice.Settings, deadline: float) -> str | None:
+    chat, message = tag["chat_id"], tag["message_id"]
+    try:
+        msg = discord.call("GET", f"/channels/{chat}/messages/{message}")
+        channel = discord.call("GET", f"/channels/{chat}")
+    except DiscordError as e:
+        log(f"message {message}: {e}; left alone")  # unverified: Claude handles it as before
+        return None
+    clip = voice_clip(msg or {}, channel or {}, tag, allow, groups)
+    if clip is None:
+        return None
+    where = "DM" if channel.get("type") == DM else "channel"
+    started = time.monotonic()
+    listening = False
+    try:
+        check_limits(clip, settings)
+        gaps = voice.missing(settings)
+        if gaps:
+            raise voice.VoiceError(f"voice isn't set up on boxai ({', '.join(gaps)} missing)")
+        listening = discord.react(chat, message, LISTENING)
+        with Typing(discord, chat):
+            words, seconds = fetch_and_transcribe(clip, settings, deadline)
+    except Exception as e:  # noqa: BLE001 - every failure becomes ⚠ and a line from Claude
+        reason = str(e) if isinstance(e, voice.VoiceError) else f"the voice hook hit an error ({type(e).__name__})"
+        if listening:
+            discord.unreact(chat, message, LISTENING)
+        discord.react(chat, message, FAILED)
+        log(f"message {message}: not transcribed: {reason}")
+        return failure_note(reason)
+    posted = settings.show_transcript and discord.reply(chat, message, heard_text(words))
+    if listening:
+        discord.unreact(chat, message, LISTENING)
+    discord.typing(chat)  # Claude's turn starts now
+    log(f"message {message}: {seconds:.0f} s of audio transcribed in {time.monotonic() - started:.1f} s"
+        f"{'' if posted or not settings.show_transcript else '; the Heard post failed'}")
+    return success_note(words, seconds, settings, posted, where)
+
+
+def handle(event: dict, env=os.environ) -> dict | None:
+    """The hook's JSON answer for one UserPromptSubmit event, or None for no output."""
+    if event.get("hook_event_name", "UserPromptSubmit") != "UserPromptSubmit":
+        return None
+    tags = audio_tags(str(event.get("prompt") or ""))
+    if not tags:
+        return None
+    deadline = time.monotonic() + BUDGET
+    state = state_dir(env)
+    token = load_token(state, env)
+    if not token:
+        log(f"no bot token in {state}/.env; voice messages are left alone")
+        return None
+    allow, groups = load_access(state)
+    settings, problems = voice.load_settings()
+    for p in problems:
+        log(p)
+    discord = Discord(token)
+    notes = [n for n in (handle_one(discord, t, allow, groups, settings, deadline) for t in tags) if n]
+    if not notes:
+        return None
+    return {"hookSpecificOutput": {"hookEventName": "UserPromptSubmit", "additionalContext": "\n\n".join(notes)}}
+
+
+def check() -> dict:
+    """For `boxai status` and `boxai-discord doctor`."""
+    settings, problems = voice.load_settings()
+    gaps = voice.missing(settings)
+    return {"ok": not gaps and not problems, "missing": gaps, "config_problems": problems,
+            "ffmpeg": voice.find_tool("ffmpeg"), "whisper_cli": voice.find_tool("whisper-cli"),
+            "model": str(settings.model), "language": settings.language}
+
+
+def main(argv: list[str] | None = None, stdin=None, stdout=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
+    stdout = stdout or sys.stdout
+    if argv[:1] == ["--check"]:
+        stdout.write(json.dumps(check()) + "\n")
+        return 0
+    try:
+        out = handle(json.load(stdin or sys.stdin))
+    except Exception as e:  # noqa: BLE001 - the hook never stops a turn
+        log(f"failed: {type(e).__name__}")
+        return 0
+    if out:
+        stdout.write(json.dumps(out))
+        stdout.flush()
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

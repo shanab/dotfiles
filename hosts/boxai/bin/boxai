@@ -141,7 +141,7 @@ backup_json() {
 
 status_json() {
   local hm_gen lock_age uncommitted undeclared missing dupes local_bin priv mise_missing upgrades failed_user terminals herdr
-  local finance backup hubs hooks
+  local finance backup hubs hooks voice
   hm_gen=$(readlink -f "$HM_PROFILE" 2>/dev/null || echo "")
   lock_age=$(jq -r '.nodes.nixpkgs.locked.lastModified // empty' "$REPO/flake.lock" 2>/dev/null || true)
   [[ -n $lock_age ]] && lock_age=$(( ($(date +%s) - lock_age) / 86400 )) || lock_age=null
@@ -166,6 +166,8 @@ status_json() {
   backup=$(backup_json)
   hubs=$( (find "$HOME/git" -mindepth 1 -maxdepth 1 -name '*.git' -type d -printf '%f\n' 2>/dev/null || true) |
     sort | lines_json)
+  # Discord voice messages: ffmpeg, whisper-cli and the model (nix/boxai/voice.nix)
+  voice=$( (have boxai-discord-voice && boxai-discord-voice --check 2>/dev/null | jq -c .) || echo null)
   jq -n \
     --arg hm_gen "$hm_gen" --argjson lock_age "$lock_age" \
     --argjson uncommitted "$uncommitted" --argjson undeclared "$undeclared" --argjson missing "$missing" \
@@ -173,6 +175,7 @@ status_json() {
     --argjson mise_missing "$mise_missing" --argjson upgrades "${upgrades:-0}" \
     --argjson failed_user "$failed_user" --argjson terminals "${terminals:-null}" --argjson herdr "$herdr" \
     --argjson finance "$finance" --argjson backup "$backup" --argjson hubs "$hubs" \
+    --argjson voice "${voice:-null}" \
     --arg reboot "$([[ -e /var/run/reboot-required ]] && echo true || echo false)" \
     --argjson free_gib "$(df -BG --output=avail / | tail -1 | tr -dc '0-9')" \
     '{
@@ -186,6 +189,7 @@ status_json() {
       finance: $finance,
       backup: $backup,
       git_hubs: $hubs,
+      voice: $voice,
       failed_units: {user: $failed_user},
       free_space_gib: $free_gib
     }'
