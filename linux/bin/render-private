@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""render-private: fill a dotfiles template with private values.
+
+  render-private [--require-key FINGERPRINT]... PRIVATE_ENV TEMPLATE
+
+Prints TEMPLATE with every {{KEY}} replaced by KEY's value from PRIVATE_ENV (KEY=value
+lines; HOME comes from the environment). This repo is public, so templates carry the
+placeholders and the private homelab repo carries the values. Used by `boxai apply
+private`. Tests: test_render_private.py.
+
+Refuses, printing nothing on stdout and exiting 1, when:
+  - a {{KEY}} has no value, or an empty one;
+  - a *.json.tmpl renders to invalid JSON: a broken policy must never reach Claude Code;
+  - an authorized_keys*.tmpl renders a line ssh-keygen can't read, or lacks a key given
+    with --require-key (a SHA256 fingerprint): a broken authorized_keys locks you out.
+    --require-key has no effect on other templates.
+"""
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+
+PLACEHOLDER = re.compile(r"\{\{([A-Z0-9_]+)\}\}")
+
+
+def fail(template, message):
+    sys.exit(f"render-private: {template}: {message}")
+
+
+def read_values(path):
+    values = {"HOME": os.environ["HOME"]}
+    with open(path) as f:
+        for line in f:
+            line = line.strip()
+            if line and not line.startswith("#") and "=" in line:
+                key, value = line.split("=", 1)
+                values[key.strip()] = value.strip()
+    return values
+
+
+def fingerprint(line):
+    """SHA256 fingerprint of one authorized_keys line, or None when ssh-keygen can't read it."""
+    run = subprocess.run(["ssh-keygen", "-lf", "-"], input=line + "\n", capture_output=True, text=True)
+    fields = run.stdout.split()
+    return fields[1] if run.returncode == 0 and len(fields) > 1 else None
+
+
+def check_authorized_keys(template, text, required):
+    # sshd skips blank lines and lines starting with '#'; every other line must be a key.
+    found = set()
+    for number, line in enumerate(text.splitlines(), 1):
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        fp = fingerprint(line)
+        if fp is None:
+            fail(template, f"line {number} is not a key ssh-keygen can read")
+        found.add(fp)
+    missing = [fp for fp in required if fp not in found]
+    if missing:
+        fail(template, f"required key missing: {', '.join(missing)}")
+
+
+def main():
+    parser = argparse.ArgumentParser(prog="render-private", description="Fill a template with private values.")
+    parser.add_argument("--require-key", action="append", default=[], metavar="FINGERPRINT",
+                        help="an authorized_keys template must render this key (SHA256:...)")
+    parser.add_argument("private_env")
+    parser.add_argument("template")
+    args = parser.parse_args()
+    template = args.template
+
+    try:
+        values = read_values(args.private_env)
+        with open(template) as f:
+            text = f.read()
+    except OSError as e:
+        sys.exit(f"render-private: {e.filename}: {e.strerror}")
+
+    missing = sorted({k for k in PLACEHOLDER.findall(text) if not values.get(k)})
+    if missing:
+        fail(template, f"no value for {', '.join(missing)}")
+    out = PLACEHOLDER.sub(lambda m: values[m.group(1)], text)
+
+    if template.endswith(".json.tmpl"):
+        try:
+            json.loads(out)
+        except ValueError as e:
+            fail(template, f"not valid JSON after rendering ({e})")
+    if os.path.basename(template).startswith("authorized_keys"):
+        check_authorized_keys(template, out, args.require_key)
+
+    sys.stdout.write(out)
+
+
+if __name__ == "__main__":
+    main()

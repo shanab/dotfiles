@@ -9,8 +9,8 @@
 # status and plan never change anything. Layers:
 #   home     Home Manager (nix/common.nix, nix/boxai.nix), then mise install
 #   apt      apt packages in hosts/boxai/apt.txt
-#   private  files rendered with private values: the Claude policy (/etc/claude-code/
-#            managed-settings.d/50-boxai.json), ~/.claude/CLAUDE.md, ~/.ssh/config
+#   private  files rendered with private values: the Claude policy (/etc/claude-code/managed-
+#            settings.d/50-boxai.json), ~/.claude/CLAUDE.md, ~/.ssh/config, ~/.ssh/authorized_keys
 #   claude   Claude Code plugins, skills and MCP servers (linux/claude/setup)
 set -euo pipefail
 
@@ -24,6 +24,8 @@ STATE="$HOME/.local/state/boxai"
 # Installed once by cloud-init, then updated by their own updaters (not Nix, not mise).
 # mise is one: nixpkgs' release lags months behind and lacks backends the agent tools use.
 SELF_UPDATING='^(claude|hc|herdr-core|mise)$'
+# Ahmed's own key (comment "homelab"): `apply private` never installs an authorized_keys without it.
+OWNER_KEY='SHA256:EePwEHuKvGsSbcnkkcoqofLMZ8nXvvGMreOyAawy5Xs'
 
 [[ -r "$HOME/.config/shell/env.sh" ]] && . "$HOME/.config/shell/env.sh"
 [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]] && ! command -v nix >/dev/null &&
@@ -40,30 +42,15 @@ private_files() {
 /etc/claude-code/managed-settings.d/50-boxai.json|$HOST/claude/managed-settings.json.tmpl|644|root
 $HOME/.claude/CLAUDE.md|$HOST/claude/CLAUDE.md.tmpl|644|
 $HOME/.ssh/config|$HOST/ssh/config.tmpl|600|
+$HOME/.ssh/authorized_keys|$HOST/ssh/authorized_keys.tmpl|600|
 EOF
 }
 
-# render TEMPLATE: print it with {{KEY}} replaced from $PRIVATE (and HOME); fail on unknown keys
+# render TEMPLATE: print it with {{KEY}} replaced from $PRIVATE (and HOME); fail on unknown keys,
+# broken JSON, and an authorized_keys with an unreadable line or without OWNER_KEY
 render() {
   [[ -r $PRIVATE ]] || die "no private values at $PRIVATE (see hosts/boxai/private.env.example)"
-  python3 - "$1" "$PRIVATE" <<'PY'
-import json, os, re, sys
-template, private = sys.argv[1], sys.argv[2]
-values = {"HOME": os.environ["HOME"]}
-for line in open(private):
-    line = line.strip()
-    if line and not line.startswith("#") and "=" in line:
-        k, v = line.split("=", 1)
-        values[k.strip()] = v.strip()
-text = open(template).read()
-missing = sorted({k for k in re.findall(r"\{\{([A-Z0-9_]+)\}\}", text) if not values.get(k)})
-if missing:
-    sys.exit(f"boxai: {template}: no value for {', '.join(missing)}")
-out = re.sub(r"\{\{([A-Z0-9_]+)\}\}", lambda m: values[m.group(1)], text)
-if template.endswith(".json.tmpl"):
-    json.loads(out)  # a broken policy must never reach Claude Code
-sys.stdout.write(out)
-PY
+  "$REPO/linux/bin/render-private" --require-key "$OWNER_KEY" "$PRIVATE" "$1"
 }
 
 private_drift() { # targets whose installed content differs from the rendered template

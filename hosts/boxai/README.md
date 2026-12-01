@@ -9,7 +9,7 @@ boxai is Ubuntu 24.04 in a VM on the Proxmox host boxbox. It runs Ahmed's person
 | apt packages beyond the cloud image | `apt.txt` (baseline: `baseline/apt-manual.txt`) | `boxai apply apt` |
 | CLI tools, dotfiles, user services | `../../nix/boxai.nix`, `../../nix/common.nix` | `boxai apply home` |
 | gh, hey, node, uv and the agent tools | `mise.toml`, `../../linux/mise/config.toml` | `boxai apply home` (runs `mise install`) |
-| Claude Code policy, `~/.claude/CLAUDE.md`, `~/.ssh/config` | `claude/*.tmpl`, `ssh/config.tmpl` | `boxai apply private` |
+| Claude Code policy, `~/.claude/CLAUDE.md`, `~/.ssh/config`, `~/.ssh/authorized_keys` | `claude/*.tmpl`, `ssh/*.tmpl` | `boxai apply private` |
 | Claude Code plugins, skills, MCP servers | `../../linux/claude/setup` | `boxai apply claude` |
 | Claude Code, herdr-core, Bun, mise | cloud-init installs them once; they update themselves (`hc update`, `bun upgrade`, `mise self-update`) | |
 | Logins and secrets | Never here: see the homelab runbook `docs/boxai.md` | by hand |
@@ -18,7 +18,9 @@ boxai is Ubuntu 24.04 in a VM on the Proxmox host boxbox. It runs Ahmed's person
 
 ## Private values
 
-This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Templates carry `{{KEY}}` placeholders instead; `boxai apply private` fills them from `~/src/homelab/boxai/private.env` (the private homelab repo; keys in `private.env.example`) and refuses a template with a key it can't fill. `HOME` is always available.
+This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Templates carry `{{KEY}}` placeholders instead; `boxai apply private` fills them from `~/src/homelab/boxai/private.env` (the private homelab repo; keys in `private.env.example`) and refuses a template with a key it can't fill. `HOME` is always available. The renderer is `../../linux/bin/render-private`, written to be shared with the `boxdesk` tool.
+
+`authorized_keys` decides who can log in, so `boxai apply private` refuses to install one with a line `ssh-keygen` can't read, or without Ahmed's own key (`homelab`, `OWNER_KEY` in `bin/boxai`). It keeps the previous file in `~/.local/state/boxai/backups/`, like every private file. If a login breaks anyway: the boxbox console (`qm terminal 103`).
 
 ## Files
 
@@ -33,3 +35,4 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | `claude/managed-settings.json.tmpl` | Claude Code permission policy, hooks and auto mode rules, rendered to `/etc/claude-code/managed-settings.d/50-boxai.json` |
 | `claude/CLAUDE.md.tmpl` | `~/.claude/CLAUDE.md` |
 | `ssh/config.tmpl` | `~/.ssh/config` |
+| `ssh/authorized_keys.tmpl` | `~/.ssh/authorized_keys`: every key boxai accepts. Public keys only, so they can live in this repo |
