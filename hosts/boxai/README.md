@@ -42,3 +42,4 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | `ssh/config.tmpl` | `~/.ssh/config` |
 | `ssh/authorized_keys.tmpl` | `~/.ssh/authorized_keys`: every key boxai accepts. Public keys only, so they can live in this repo |
 | `discord/` | The Discord companion: `discord-session` (the `discord` terminal's command line), the Claude Code hook, `boxai-discord.service` (`../../nix/boxai/discord.nix`). See `discord/README.md` |
+| `discord/voice/`, `discord/hook/boxai-discord-voice` | Discord voice messages transcribed on boxai: a `UserPromptSubmit` hook and whisper.cpp (`../../nix/boxai/voice.nix`). See `discord/voice/README.md` |
