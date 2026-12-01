@@ -11,7 +11,8 @@
 #   home     Home Manager (nix/common.nix, nix/boxai.nix), then mise install
 #   apt      apt packages in hosts/boxai/apt.txt
 #   private  files rendered with private values: the Claude policy (/etc/claude-code/managed-
-#            settings.d/50-boxai.json), ~/.claude/CLAUDE.md, ~/.ssh/config, ~/.ssh/authorized_keys
+#            settings.d/50-boxai.json), ~/.claude/CLAUDE.md, ~/.ssh/config, ~/.ssh/authorized_keys,
+#            sshd's drop-in /etc/ssh/sshd_config.d/50-boxai.conf (checked with sshd -t, never reloaded)
 #   claude   Claude Code plugins, skills and MCP servers (linux/claude/setup)
 set -euo pipefail
 
@@ -44,6 +45,7 @@ private_files() {
 $HOME/.claude/CLAUDE.md|$HOST/claude/CLAUDE.md.tmpl|644|
 $HOME/.ssh/config|$HOST/ssh/config.tmpl|600|
 $HOME/.ssh/authorized_keys|$HOST/ssh/authorized_keys.tmpl|600|
+/etc/ssh/sshd_config.d/50-boxai.conf|$HOST/ssh/sshd_config.conf|644|root
 EOF
 }
 
@@ -224,16 +226,17 @@ apply() {
       if ((${#want[@]})); then sudo apt-get install -y "${want[@]}"; else echo "nothing to install"; fi
       ;;
     private)
-      local target tmpl mode root out stamp
+      local target tmpl mode root out stamp backup sshd_changed=
       stamp=$(date +%Y%m%d-%H%M%S)
       mkdir -p "$STATE/backups"
       while IFS='|' read -r target tmpl mode root; do
         out=$(mktemp)
         render "$tmpl" >"$out"
         if cmp -s "$out" "$target" 2>/dev/null; then rm -f "$out"; echo "unchanged: $target"; continue; fi
+        backup="$STATE/backups/$(basename "$target").$stamp"
         if [[ -e $target ]]; then
-          if [[ -n $root ]]; then sudo cat "$target"; else cat "$target"; fi >"$STATE/backups/$(basename "$target").$stamp"
-          chmod 600 "$STATE/backups/$(basename "$target").$stamp"
+          if [[ -n $root ]]; then sudo cat "$target"; else cat "$target"; fi >"$backup"
+          chmod 600 "$backup"
         fi
         if [[ -n $root ]]; then
           sudo install -d -m 755 "$(dirname "$target")"
@@ -243,8 +246,20 @@ apply() {
           install -m "$mode" "$out" "$target"
         fi
         rm -f "$out"
+        if [[ $target == /etc/ssh/* ]]; then
+          # Never leave sshd a config it can't load: test, and put the old file back on failure.
+          if ! sudo sshd -t; then
+            if [[ -e $backup ]]; then sudo install -m "$mode" -o root -g root "$backup" "$target"; else sudo rm -f "$target"; fi
+            die "sshd -t rejected $target; the previous file is back"
+          fi
+          sshd_changed=1
+        fi
         echo "installed: $target"
       done < <(private_files)
+      if [[ -n $sshd_changed ]]; then
+        echo "sshd: the new config passed sshd -t. It takes effect at 'sudo systemctl reload ssh', which needs"
+        echo "      Ahmed's yes (boxai apply never reloads sshd), or at the next boot."
+      fi
       ;;
     claude)
       "$REPO/linux/claude/setup"
