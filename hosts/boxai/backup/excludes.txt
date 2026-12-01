@@ -1,0 +1,18 @@
+# restic --exclude-file for boxai-backup. A pattern without a slash matches that name
+# anywhere; restic expands $HOME.
+
+# Rebuilt by uv, pnpm, next and the tools
+.venv
+node_modules
+.next
+__pycache__
+.pytest_cache
+.ruff_cache
+.pyright
+.mypy_cache
+.turbo
+.terraform
+
+# finance-tracker's live database: boxai-backup takes a consistent, checked copy instead
+$HOME/src/finance-tracker/data/finance.db
+$HOME/src/finance-tracker/data/finance.db-*

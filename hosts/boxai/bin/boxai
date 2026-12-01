@@ -6,7 +6,8 @@
 #   boxai apply home|apt|private|claude
 #   boxai rollback home
 #
-# status and plan never change anything. Layers:
+# status also reports the bank sync and the backup (last run, result; a backup older than 36 hours
+# is a warning) and the git hubs in ~/git. status and plan never change anything. Layers:
 #   home     Home Manager (nix/common.nix, nix/boxai.nix), then mise install
 #   apt      apt packages in hosts/boxai/apt.txt
 #   private  files rendered with private values: the Claude policy (/etc/claude-code/managed-
@@ -91,8 +92,43 @@ unmanaged_local_bin() { # files in ~/.local/bin that neither Home Manager nor a 
   return 0
 }
 
+# timer_json TIMER SERVICE: enabled, active, last and next run, the last run's result
+timer_json() {
+  local timer service
+  timer=$(systemctl --user show "$1" --property=UnitFileState,ActiveState 2>/dev/null | lines_json)
+  service=$(systemctl --user show "$2" --property=Result,ActiveState 2>/dev/null | lines_json)
+  systemctl --user list-timers --all --output=json "$1" 2>/dev/null |
+    jq --argjson t "$timer" --argjson s "$service" '
+      def props: map(split("=") | {(.[0]): (.[1:] | join("="))}) | add // {};
+      def when: if (. // 0) > 0 then (. / 1000000 | floor | todate) else null end;
+      ($t | props) as $t | ($s | props) as $s | (.[0] // {}) as $row
+      | {enabled: ($t.UnitFileState == "enabled"), active: $t.ActiveState,
+         last: ($row.last | when), next: ($row.next | when),
+         last_result: (if $row.last then $s.Result else null end), running: ($s.ActiveState == "activating")}' ||
+    echo null
+}
+
+# backup_json: the last successful backup (boxai-backup writes it) and how old it is
+backup_json() {
+  local state="$HOME/.local/state/boxai-backup" timer
+  timer=$(timer_json boxai-backup.timer boxai-backup.service)
+  jq -n --argjson timer "$timer" --argjson now "$(date +%s)" \
+    --slurpfile last <(cat "$state/last-success.json" 2>/dev/null || true) \
+    --arg check "$(cat "$state/last-check" 2>/dev/null || true)" '
+    ($last[0] // null) as $l
+    | ($l.time // null) as $t
+    | (if $t then (($now - ($t | sub(":(?<m>[0-9]{2})$"; "\(.m)") | strptime("%Y-%m-%dT%H:%M:%S%z") | mktime)) / 3600 | floor) else null end) as $age
+    | {timer: $timer, last_success: $t, snapshot: ($l.snapshot // null), age_hours: $age,
+       last_check: (if $check == "" then null else $check end),
+       warning: (if ($timer.enabled // false) | not then null
+                 elif $age == null then "no backup has succeeded yet"
+                 elif $age > 36 then "the last backup is \($age) hours old"
+                 else null end)}'
+}
+
 status_json() {
   local hm_gen lock_age uncommitted undeclared missing dupes local_bin priv mise_missing upgrades failed_user terminals herdr
+  local finance backup hubs
   hm_gen=$(readlink -f "$HM_PROFILE" 2>/dev/null || echo "")
   lock_age=$(jq -r '.nodes.nixpkgs.locked.lastModified // empty' "$REPO/flake.lock" 2>/dev/null || true)
   [[ -n $lock_age ]] && lock_age=$(( ($(date +%s) - lock_age) / 86400 )) || lock_age=null
@@ -109,12 +145,20 @@ status_json() {
   # herdr (not herdr-core): the server boxdesk's herdr connects to (nix/boxai/herdr.nix)
   herdr=$(jq -n --arg v "$(herdr --version 2>/dev/null | awk '{print $2}' || true)" \
     --arg s "$(systemctl --user is-active herdr-server 2>/dev/null || true)" '{version: ($v | if . == "" then null else . end), server: $s}')
+  finance=$(jq -n --argjson sync "$(timer_json finance-sync.timer finance-sync.service)" \
+    --arg api "$(systemctl --user is-active finance-api.service 2>/dev/null || true)" \
+    --arg web "$(systemctl --user is-active finance-web.service 2>/dev/null || true)" \
+    '{sync: $sync, api: $api, web: $web}')
+  backup=$(backup_json)
+  hubs=$( (find "$HOME/git" -mindepth 1 -maxdepth 1 -name '*.git' -type d -printf '%f\n' 2>/dev/null || true) |
+    sort | lines_json)
   jq -n \
     --arg hm_gen "$hm_gen" --argjson lock_age "$lock_age" \
     --argjson uncommitted "$uncommitted" --argjson undeclared "$undeclared" --argjson missing "$missing" \
     --argjson dupes "$dupes" --argjson local_bin "$local_bin" --argjson priv "$priv" \
     --argjson mise_missing "$mise_missing" --argjson upgrades "${upgrades:-0}" \
     --argjson failed_user "$failed_user" --argjson terminals "${terminals:-null}" --argjson herdr "$herdr" \
+    --argjson finance "$finance" --argjson backup "$backup" --argjson hubs "$hubs" \
     --arg reboot "$([[ -e /var/run/reboot-required ]] && echo true || echo false)" \
     --argjson free_gib "$(df -BG --output=avail / | tail -1 | tr -dc '0-9')" \
     '{
@@ -125,6 +169,9 @@ status_json() {
               private_files_differ: $priv, mise_missing: $mise_missing},
       terminals: $terminals,
       herdr: $herdr,
+      finance: $finance,
+      backup: $backup,
+      git_hubs: $hubs,
       failed_units: {user: $failed_user},
       free_space_gib: $free_gib
     }'

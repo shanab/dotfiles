@@ -1,0 +1,37 @@
+#!/usr/bin/env bash
+# finance: open finance-tracker's dashboard, which runs on boxai's loopback, from boxdesk.
+#
+#   finance        tunnel 127.0.0.1:3000 to boxai's 127.0.0.1:3000 over SSH, open the browser,
+#                  and keep the tunnel until Ctrl-C or until this terminal closes
+#
+# boxai's authorized_keys allows the boxdesk key this one forward only (permitopen).
+# Homelab docs: private-repos-backup-spec.md, section 4.1.
+set -euo pipefail
+
+PORT=${FINANCE_PORT:-3000}
+HOST=${FINANCE_HOST:-boxai}
+URL="http://localhost:$PORT/dashboard"
+
+die() { echo "finance: $*" >&2; exit 1; }
+listening() { (exec 3<>"/dev/tcp/127.0.0.1/$PORT") 2>/dev/null; }
+
+[[ ${1:-} == "" ]] || { sed -n '2,8p' "$0" >&2; exit 2; }
+[[ $PORT =~ ^[0-9]+$ ]] || die "FINANCE_PORT must be a port number"
+listening && die "something on boxdesk already listens on port $PORT"
+
+ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=30 -o ServerAliveCountMax=3 \
+  -L "127.0.0.1:$PORT:127.0.0.1:3000" "$HOST" &
+tunnel=$!
+trap 'kill "$tunnel" 2>/dev/null || true; wait "$tunnel" 2>/dev/null || true' EXIT
+trap 'exit 130' INT TERM HUP
+
+for _ in $(seq 100); do
+  listening && break
+  kill -0 "$tunnel" 2>/dev/null || die "ssh to $HOST failed"
+  sleep 0.1
+done
+listening || die "the tunnel didn't come up"
+
+echo "finance: $URL (Ctrl-C closes the tunnel)"
+xdg-open "$URL" >/dev/null 2>&1 &
+wait "$tunnel" || die "the tunnel to $HOST closed"

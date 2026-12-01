@@ -1,0 +1,192 @@
+#!/usr/bin/env python3
+"""boxai-notify: one Discord DM to Ahmed from boxai's bot.
+
+  boxai-notify TITLE MESSAGE   a notice (finance-tracker's FINANCE_TRACKER_NOTIFY_CMD)
+  boxai-notify --unit UNIT     a failed user unit: its result and last 10 journal lines,
+                               redacted (boxai-notify@.service, from a unit's OnFailure=)
+
+The bot token comes from the Discord plugin's .env, the recipient from its access.json
+(allowFrom must hold exactly one user id: Ahmed's). Mentions are off. The message text never
+goes to stdout, stderr or the journal. Exits 0 once Discord has accepted the message.
+See hosts/boxai/README.md.
+"""
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+
+LIMIT = 2000  # Discord's limit for a message's content
+JOURNAL_LINES = 10
+DISCORD_DIR = pathlib.Path(os.environ.get("BOXAI_NOTIFY_DISCORD_DIR",
+                                          pathlib.Path.home() / ".claude/channels/discord"))
+API = os.environ.get("BOXAI_NOTIFY_API", "https://discord.com/api/v10").rstrip("/")
+UNIT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_.@\\-]{0,250}$")
+
+# What a journal line may hold that shouldn't reach Discord. Order matters: specific first.
+REDACTIONS = [
+    (re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S),
+     "<private key>"),
+    (re.compile(r"(?i)\b(bearer|bot|basic)\s+[A-Za-z0-9._~+/=-]{20,}"), r"\1 <redacted>"),
+    (re.compile(r"(?i)\b(token|secret|password|passwd|pass|api[_-]?key|authorization|auth|session[_-]?id|"
+                r"key)\b(\s*[:=]\s*)(\"[^\"]*\"|'[^']*'|\S+)"), r"\1\2<redacted>"),
+    (re.compile(r"(?i)\b(https?://[^\s?#]+)[?#]\S*"), r"\1?<redacted>"),
+    (re.compile(r"[\w.+-]+@[\w-]+(?:\.[\w-]+)+"), "<email>"),
+    (re.compile(r"\b[A-Z]{2}\d{2}(?:[ ]?[A-Z0-9]{4}){2,7}(?:[ ]?[A-Z0-9]{1,3})?\b"), "<iban>"),
+    (re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F-]{1,27}…?"), "<id>"),
+    (re.compile(r"\b[A-Za-z0-9_-]{20,}\.[A-Za-z0-9_-]{4,}\.[A-Za-z0-9_-]{10,}\b"), "<token>"),
+    (re.compile(r"[A-Za-z0-9+/_=-]{32,}"), "<redacted>"),
+    (re.compile(r"\b\d{8,}\b|\b\d{4}(?: \d{4}){2,}\b"), "<number>"),  # account and card numbers
+]
+
+
+class Failure(Exception):
+    """A reason to exit 1, safe to print: it never holds the message or the token."""
+
+
+def redact(text):
+    for pattern, replacement in REDACTIONS:
+        text = pattern.sub(replacement, text)
+    return text
+
+
+def fit(text, limit=LIMIT):
+    return text if len(text) <= limit else text[: limit - 1] + "…"
+
+
+def notice_message(title, message):
+    return fit(f"**{title.strip()}**\n{message.strip()}" if title.strip() else message.strip())
+
+
+def unit_message(unit, result, journal_lines):
+    head = f"**boxai: {unit} failed** ({result})"
+    lines = [redact(line).replace("```", "'''") for line in journal_lines if line.strip()]
+    if not lines:
+        return fit(f"{head}\nNo journal lines. `journalctl --user -u {unit}` on boxai.")
+    # Keep the newest lines that fit under the limit, with the header and the code fence.
+    room = LIMIT - len(head) - len("\n```\n\n```")
+    kept, used = [], 0
+    for line in reversed(lines):
+        line = fit(line, 300)
+        if used + len(line) + 1 > room:
+            break
+        kept.insert(0, line)
+        used += len(line) + 1
+    return f"{head}\n```\n" + "\n".join(kept) + "\n```"
+
+
+def run(args):
+    try:
+        return subprocess.run(args, capture_output=True, text=True, timeout=20, check=False).stdout
+    except (OSError, subprocess.TimeoutExpired):
+        return ""
+
+
+def unit_details(unit):
+    show = run(["systemctl", "--user", "show", unit, "--property=Result,ExecMainStatus"])
+    props = dict(line.split("=", 1) for line in show.splitlines() if "=" in line)
+    result = props.get("Result") or "unknown"
+    if props.get("ExecMainStatus") not in (None, "", "0"):
+        result += f", exit status {props['ExecMainStatus']}"
+    journal = run(["journalctl", "--user", "--unit", unit, "--lines", str(JOURNAL_LINES),
+                   "--output", "cat", "--no-pager", "--quiet"])
+    return result, journal.splitlines()[-JOURNAL_LINES:]
+
+
+def bot_token():
+    path = DISCORD_DIR / ".env"
+    try:
+        for line in path.read_text().splitlines():
+            key, sep, value = line.partition("=")
+            if sep and key.strip() == "DISCORD_BOT_TOKEN":
+                value = value.strip().strip("'\"")
+                if value:
+                    return value
+    except OSError as exc:
+        raise Failure(f"can't read {path}: {exc.strerror}") from None
+    raise Failure(f"no DISCORD_BOT_TOKEN in {path}")
+
+
+def owner_id():
+    path = DISCORD_DIR / "access.json"
+    try:
+        allow = json.loads(path.read_text()).get("allowFrom", [])
+    except (OSError, ValueError, AttributeError) as exc:
+        raise Failure(f"can't read {path}: {type(exc).__name__}") from None
+    if not isinstance(allow, list) or len(allow) != 1 or not re.fullmatch(r"\d{5,25}", str(allow[0])):
+        raise Failure(f"{path}: allowFrom must hold exactly one Discord user id (Ahmed's)")
+    return str(allow[0])
+
+
+def check_api(api):
+    parts = urllib.parse.urlsplit(api)
+    if parts.scheme == "https" or (parts.scheme == "http" and parts.hostname in ("127.0.0.1", "::1")):
+        return
+    raise Failure("BOXAI_NOTIFY_API must be https (plain http only to loopback, for tests)")
+
+
+def call(token, method, path, body):
+    data = json.dumps(body).encode()
+    for attempt in (1, 2):
+        request = urllib.request.Request(f"{API}{path}", data=data, method=method, headers={
+            "Authorization": f"Bot {token}",
+            "Content-Type": "application/json",
+            "User-Agent": "DiscordBot (https://github.com/shanab/dotfiles, 1) boxai-notify",
+        })
+        try:
+            with urllib.request.urlopen(request, timeout=15) as response:
+                return json.loads(response.read() or b"{}")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 429 and attempt == 1:
+                try:
+                    wait = float(json.loads(exc.read() or b"{}").get("retry_after", 1))
+                except ValueError:
+                    wait = 1.0
+                time.sleep(min(max(wait, 0.0), 10.0))
+                continue
+            raise Failure(f"Discord refused {method} {path.split('/')[1]}: HTTP {exc.code}") from None
+        except (urllib.error.URLError, OSError, ValueError) as exc:
+            reason = getattr(exc, "reason", exc)
+            raise Failure(f"can't reach Discord: {type(reason).__name__}") from None
+    raise Failure("Discord kept rate-limiting")
+
+
+def send(content):
+    check_api(API)
+    token, owner = bot_token(), owner_id()
+    channel = call(token, "POST", "/users/@me/channels", {"recipient_id": owner}).get("id")
+    if not channel:
+        raise Failure("Discord returned no DM channel")
+    call(token, "POST", f"/channels/{channel}/messages",
+         {"content": content, "allowed_mentions": {"parse": []}})
+
+
+def main(argv):
+    if len(argv) == 2 and argv[0] == "--unit":
+        unit = argv[1]
+        if not UNIT_NAME.match(unit):
+            raise Failure("not a unit name")
+        content = unit_message(unit, *unit_details(unit))
+    elif len(argv) == 2 and not argv[0].startswith("-"):
+        content = notice_message(*argv)
+        if not content:
+            raise Failure("empty message")
+    else:
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    send(content)
+    print(f"boxai-notify: sent a DM ({len(content)} characters)")
+    return 0
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except Failure as failure:
+        print(f"boxai-notify: {failure}", file=sys.stderr)
+        sys.exit(1)

@@ -1,0 +1,121 @@
+#!/usr/bin/env bash
+# boxai-backup: the daily encrypted off-site backup, restic to the Hetzner Storage Box.
+# Run by boxai-backup.service (timer at 07:30, after the bank sync). See ../README.md.
+#
+#   boxai-backup            back up; on Sundays also forget, prune and check
+#   boxai-backup --dry-run  everything up to restic, then `restic backup --dry-run`; nothing stored
+#
+# It backs up the paths in ../backup/includes.txt (under $HOME), minus ../backup/excludes.txt,
+# plus a consistent copy of finance-tracker's database: `sqlite3 .backup` into a mode-700
+# staging folder, checked with PRAGMA integrity_check. A copy that fails the check stops the
+# run before restic, so a bad copy never becomes a snapshot. The repository password comes
+# from ~/.config/agent-secrets/restic.env (mode 600); it's never printed.
+set -euo pipefail
+umask 077
+
+DOTFILES=${BOXAI_REPO:-$HOME/src/dotfiles}
+LISTS=${BOXAI_BACKUP_LISTS:-$DOTFILES/hosts/boxai/backup}
+SECRETS=${BOXAI_BACKUP_ENV:-$HOME/.config/agent-secrets/restic.env}
+DB=${BOXAI_BACKUP_DB:-$HOME/src/finance-tracker/data/finance.db}
+STATE=${BOXAI_BACKUP_STATE:-$HOME/.local/state/boxai-backup}
+STAGE=${BOXAI_BACKUP_STAGE:-${XDG_RUNTIME_DIR:-$STATE}/boxai-backup}
+TODAY=${BOXAI_BACKUP_TODAY:-$(date +%F)}
+REPOSITORY=sftp:storagebox:restic-boxai
+TAG=boxai
+KEEP=(--keep-daily 7 --keep-weekly 5 --keep-monthly 12 --keep-yearly 3)
+
+die() { echo "boxai-backup: $*" >&2; exit 1; }
+log() { echo "boxai-backup: $*"; }
+
+dry_run=
+case "${1:-}" in
+  "") ;;
+  --dry-run) dry_run=1 ;;
+  *) sed -n '2,13p' "$0" >&2; exit 2 ;;
+esac
+
+command -v restic >/dev/null || die "restic not found"
+command -v sqlite3 >/dev/null || die "sqlite3 not found"
+command -v jq >/dev/null || die "jq not found"
+
+mkdir -p -m 700 "$STATE"
+exec 9>"$STATE/lock"
+flock -n 9 || die "another backup is running"
+
+# --- The repository and its password: only from restic.env, never from the environment
+unset RESTIC_REPOSITORY RESTIC_REPOSITORY_FILE RESTIC_PASSWORD RESTIC_PASSWORD_FILE RESTIC_PASSWORD_COMMAND
+[[ -f $SECRETS && -r $SECRETS ]] || die "no $SECRETS (see the homelab runbook, Backup)"
+[[ $(stat -c %a "$SECRETS") == [46]00 ]] || die "$SECRETS must be mode 600"
+set -a
+# shellcheck source=/dev/null
+. "$SECRETS"
+set +a
+[[ -n ${RESTIC_PASSWORD-} || -n ${RESTIC_PASSWORD_FILE-} || -n ${RESTIC_PASSWORD_COMMAND-} ]] ||
+  die "$SECRETS sets no RESTIC_PASSWORD"
+export RESTIC_REPOSITORY=${RESTIC_REPOSITORY:-$REPOSITORY}
+
+# --- What to back up
+[[ $STAGE != *"'"* ]] || die "staging path must not contain a quote"
+files_from="$STATE/files-from"
+: >"$files_from"
+while IFS= read -r line || [[ -n $line ]]; do
+  line=${line%%#*}
+  line=${line//[[:space:]]/}
+  [[ -z $line ]] && continue
+  [[ $line != /* && /$line/ != */../* ]] || die "includes.txt: $line must be a path under \$HOME"
+  [[ -e $HOME/$line ]] || die "missing: ~/$line (listed in includes.txt)"
+  printf '%s\n' "$HOME/$line" >>"$files_from"
+done <"$LISTS/includes.txt"
+[[ -s $files_from ]] || die "includes.txt lists nothing"
+[[ -r $LISTS/excludes.txt ]] || die "no $LISTS/excludes.txt"
+
+# --- A consistent copy of the database, checked before anything is uploaded
+cleanup() { rm -rf "$STAGE" "$files_from"; }
+trap cleanup EXIT
+rm -rf "$STAGE"
+mkdir -p -m 700 "$STAGE"
+chmod 700 "$STAGE"
+[[ -f $DB ]] || die "no database at $DB"
+sqlite3 -cmd ".timeout 60000" "$DB" ".backup '$STAGE/finance.db'" ||
+  die "sqlite3 .backup of the database failed; no backup today"
+integrity=$(sqlite3 "$STAGE/finance.db" "PRAGMA integrity_check;" 2>&1) || integrity="sqlite3 failed"
+[[ $integrity == ok ]] || die "the database copy failed PRAGMA integrity_check; no backup today"
+printf '%s\n' "$STAGE" >>"$files_from"
+
+# --- Back up
+started=$(date +%s)
+out="$STATE/backup.json"
+args=(backup --json --quiet --host boxai --tag "$TAG" --exclude-caches
+  --exclude-file "$LISTS/excludes.txt" --files-from-verbatim "$files_from")
+[[ -n $dry_run ]] && args+=(--dry-run)
+rc=0
+restic "${args[@]}" >"$out" || rc=$?
+summary=$(jq -c 'select(.message_type == "summary")' "$out" 2>/dev/null | tail -1 || true)
+rm -f "$out"
+# 3: a snapshot was made, but some files couldn't be read. Still a failure to look at.
+((rc == 0)) || die "restic backup failed (exit $rc)"
+[[ -n $summary ]] || die "restic backup printed no summary"
+
+if [[ -n $dry_run ]]; then
+  log "dry run: $(jq -r '"\(.files_new) new and \(.files_changed) changed files, \(.data_added) bytes to add"' <<<"$summary")"
+  exit 0
+fi
+
+snapshot=$(jq -r '.snapshot_id // "" | .[0:8]' <<<"$summary")
+log "ok: snapshot $snapshot, $(jq -r '"\(.files_new) new, \(.files_changed) changed, \(.data_added) bytes added"' <<<"$summary"), $(($(date +%s) - started)) s"
+jq -n --arg time "$(date -Is)" --arg snapshot "$snapshot" --argjson summary "$summary" \
+  '{time: $time, snapshot: $snapshot, data_added: $summary.data_added,
+    total_bytes: $summary.total_bytes_processed}' >"$STATE/last-success.json"
+
+# --- Sundays: retention, then a check (on the first Sunday of a month, of 10% of the data too)
+if [[ $(date -d "$TODAY" +%u) == 7 ]]; then
+  restic forget --quiet --host boxai --tag "$TAG" "${KEEP[@]}" --prune || die "restic forget --prune failed"
+  if (($(date -d "$TODAY" +%-d) <= 7)); then
+    restic check --quiet --read-data-subset=10% || die "restic check --read-data-subset=10% failed"
+    log "retention applied; repository checked, with 10% of the data read"
+  else
+    restic check --quiet || die "restic check failed"
+    log "retention applied; repository checked"
+  fi
+  date -Is >"$STATE/last-check"
+fi

@@ -1,0 +1,7 @@
+# What boxai-backup sends to restic: paths under $HOME, one per line. Every one must exist;
+# a missing path stops the backup. boxai-backup adds a checked copy of finance-tracker's
+# database (the live file is excluded in excludes.txt).
+git                       # the bare hubs: homelab.git, finance-tracker.git
+src/homelab               # working copy, uncommitted work included
+src/finance-tracker       # working copy, with .env and secrets.local.txt
+.config/finance-tracker   # the Enable Banking key and certificate, notice state
