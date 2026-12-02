@@ -88,16 +88,33 @@ def test_start_should_replace_kept_shell(env):
     assert session(e, "start").returncode == 0 and len(runs(tmp)) == 1
 
 
+def transcript(e, sid=SID):
+    d = os.path.join(e["HOME"], ".claude", "projects", "-home-shanab-src")
+    os.makedirs(d, exist_ok=True)
+    open(os.path.join(d, f"{sid}.jsonl"), "w").close()
+
+
 def test_restart_should_resume_last_session_by_default(env):
+    e, tmp = env
+    term(tmp, "claude")
+    (tmp / "state").mkdir()
+    (tmp / "state" / "state.json").write_text(json.dumps({"tracker": {"session_id": SID}}))
+    transcript(e)
+    r = session(e, "restart")
+    assert r.returncode == 0, r.stderr
+    c = runs(tmp)[0]
+    assert c[c.index("--resume") + 1] == SID
+    assert [x[0] for x in calls(tmp)].index("kill") < [x[0] for x in calls(tmp)].index("run")
+
+
+def test_restart_should_start_fresh_when_session_has_no_transcript(env):
     e, tmp = env
     term(tmp, "claude")
     (tmp / "state").mkdir()
     (tmp / "state" / "state.json").write_text(json.dumps({"tracker": {"session_id": SID}}))
     r = session(e, "restart")
     assert r.returncode == 0, r.stderr
-    c = runs(tmp)[0]
-    assert c[c.index("--resume") + 1] == SID
-    assert [x[0] for x in calls(tmp)].index("kill") < [x[0] for x in calls(tmp)].index("run")
+    assert "--resume" not in runs(tmp)[0] and "no transcript yet; starting fresh" in r.stdout
 
 
 def test_restart_fresh_should_not_resume(env):

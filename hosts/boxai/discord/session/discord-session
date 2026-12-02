@@ -76,7 +76,15 @@ command_line() {
   printf '%s\0' "${cmd[@]}"
 }
 
+# A session that never got a message has no transcript, and `claude --resume` on it exits 1
+# ("No conversation found with session ID"), which would make the watchdog restart it in a loop.
+has_transcript() { compgen -G "${CLAUDE_CONFIG_DIR:-$HOME/.claude}/projects/*/$1.jsonl" >/dev/null; }
+
 launch() {
+  if [[ -n "$RESUME" ]] && ! has_transcript "$RESUME"; then
+    echo "$TERMINAL: $RESUME has no transcript yet; starting fresh"
+    RESUME=""
+  fi
   mkdir -p -m 700 "$STATE"
   rm -f "$STATE/stopped"
   hc kill "$TERMINAL" >/dev/null 2>&1 || true
