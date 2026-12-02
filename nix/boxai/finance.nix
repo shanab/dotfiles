@@ -7,8 +7,8 @@
 let
   repo = "${config.home.homeDirectory}/src/finance-tracker";
   # Turned on when the move from the work laptop is done (spec 4.4, steps 4 and 5).
-  syncTimer = false;
-  dashboard = false;
+  syncTimer = true;
+  dashboard = true;
   # boxai-notify for the app's notices; mise's node for next
   path = lib.concatStringsSep ":" [
     "%h/.local/bin"
