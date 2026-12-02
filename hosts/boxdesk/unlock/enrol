@@ -1,0 +1,56 @@
+#!/usr/bin/env bash
+# enrol: add the enrolment keyslot, once. Run as root in a terminal at boxdesk, where Ahmed
+# types the disk passphrase (`boxdesk unlock-enrol` runs it with sudo). Never over SSH from
+# another machine, never with the passphrase on the command line or in a file.
+#
+# The key is 64 random base64 characters in /etc/cryptsetup-keys.d/boxdesk-enrol.key (0400),
+# inside the encrypted root. `arm` gives it to Omarchy's Passwordless Login on stdin.
+# Undo: cryptsetup luksKillSlot <device> <slot in /etc/boxdesk-unlock/enrolled>, then delete
+# both files. Homelab docs/boxdesk-unlock-spec.md, section 3.1.
+set -euo pipefail
+# shellcheck source=common.sh
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/common.sh"
+
+need_root
+[[ -t 0 ]] || die "run this in a terminal at boxdesk: it asks for the disk passphrase"
+device=$(root_luks_device) || die "couldn't find the LUKS partition under /"
+
+record() {
+  install -d -m 755 "${ENROLLED%/*}"
+  printf 'ENROLLED=%s\nKEY_SLOT=%s\nDEVICE=%s\n' "$(date -Is)" "$1" "$device" >"$ENROLLED.new"
+  chmod 644 "$ENROLLED.new"
+  mv -fT "$ENROLLED.new" "$ENROLLED"
+}
+
+if [[ -e $ENROL_KEY || -L $ENROL_KEY ]]; then
+  check_enrol_key
+  slot=$(keyfile_slot "$device" "$ENROL_KEY") ||
+    die "$ENROL_KEY exists but opens no keyslot on $device; delete it, then run this again"
+  record "$slot"
+  echo "boxdesk-unlock: already enrolled (slot $slot on $device)"
+  exit 0
+fi
+
+umask 077
+install -d -m 700 "${ENROL_KEY%/*}"
+new=$(mktemp "${ENROL_KEY%/*}/.boxdesk-enrol.key.XXXXXX")
+added=false
+cleanup() {
+  rm -f -- "$new"
+  if [[ $added == true ]]; then
+    echo "boxdesk-unlock: a keyslot was added but not recorded. Remove it: cryptsetup luksKillSlot $device <slot>" >&2
+  fi
+}
+trap cleanup EXIT
+head -c 48 /dev/urandom | base64 -w0 >"$new"
+chmod 400 "$new"
+
+echo "Type the disk passphrase once. It adds a keyslot opened by boxdesk's enrolment key."
+cryptsetup luksAddKey --iter-time 100 "$device" "$new" || die "no keyslot added"
+added=true
+slot=$(keyfile_slot "$device" "$new") || die "the new key doesn't open $device"
+mv -T -- "$new" "$ENROL_KEY"
+record "$slot"
+added=false
+trap - EXIT
+echo "boxdesk-unlock: enrolled (slot $slot on $device)"

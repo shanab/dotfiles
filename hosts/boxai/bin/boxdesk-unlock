@@ -1,0 +1,73 @@
+#!/usr/bin/env bash
+# boxdesk-unlock: unlock boxdesk's disk from boxai while boxdesk waits for its passphrase at
+# boot (after a power cut or a crash). Ahmed runs it himself, from the phone's Tailscale SSH
+# session to boxai:
+#
+#   boxdesk-unlock         connect to boxdesk's boot prompt; type the disk passphrase there
+#   boxdesk-unlock trust   pin the boot prompt's host key, copied from boxdesk over the normal
+#                          SSH connection (once, while boxdesk is up, and after a new host key)
+#   boxdesk-unlock key     print boxai's unlock key, made the first time, for homelab
+#                          boxdesk/private.env (UNLOCK_KEY_BOXAI)
+#
+# The key reaches only the boot prompt, and the passphrase only passes through: nothing on
+# boxai stores it. ~/.ssh/config has Host boxdesk-boot (hosts/boxai/ssh/config.tmpl).
+# Homelab docs/boxdesk-unlock-spec.md, section 3.2.
+set -euo pipefail
+
+KEY=${BOXDESK_UNLOCK_KEY:-$HOME/.ssh/boxdesk-boot-unlock}
+KNOWN=${BOXDESK_UNLOCK_KNOWN:-$HOME/.ssh/known_hosts.boxdesk-boot}
+NORMAL_KNOWN=${BOXDESK_UNLOCK_NORMAL_KNOWN:-$HOME/.ssh/known_hosts}
+BOOT_HOST=boxdesk-boot   # the boot prompt
+UP_HOST=boxdesk          # boxdesk once it's up
+
+die() { echo "boxdesk-unlock: $*" >&2; exit 1; }
+address() { ssh -G "$1" | awk '$1 == "hostname" { print $2; exit }'; }
+
+unlock() {
+  local addr seen pinned
+  [[ -t 0 && -t 1 ]] || die "run it in a terminal: the boot prompt asks for the passphrase"
+  [[ -s $KNOWN ]] || die "no pinned host key for the boot prompt: run \`boxdesk-unlock trust\` while boxdesk is up"
+  [[ -f $KEY ]] || die "no unlock key: run \`boxdesk-unlock key\` and add it to boxdesk's boot keys"
+  addr=$(address "$BOOT_HOST")
+  [[ -n $addr ]] || die "no Host $BOOT_HOST in ~/.ssh/config: run \`boxai apply private\`"
+
+  # Which server answers on port 22: the boot prompt (its pinned key) or boxdesk itself?
+  seen=$(ssh-keyscan -T 5 -t ed25519 "$addr" 2>/dev/null | awk '!/^#/ { print $2, $3; exit }')
+  pinned=$(awk '!/^#/ { print $2, $3; exit }' "$KNOWN")
+  [[ -n $seen ]] || die "nothing answers on $addr port 22: boxdesk is off or still starting; try again in a minute"
+  if [[ $seen != "$pinned" ]]; then
+    if ssh-keygen -F "$addr" -f "$NORMAL_KNOWN" 2>/dev/null | grep -qF "$seen"; then
+      die "boxdesk answers with its normal host key: it's already unlocked and up"
+    fi
+    die "the server on $addr has neither the boot prompt's host key nor boxdesk's: don't type the passphrase anywhere; check boxdesk at the desk"
+  fi
+  exec ssh -t "$BOOT_HOST"
+}
+
+trust() {
+  local line type key
+  line=$(ssh -o BatchMode=yes "$UP_HOST" cat /etc/boxdesk-unlock/host_key.pub) ||
+    die "couldn't read boxdesk's /etc/boxdesk-unlock/host_key.pub (made by \`boxdesk apply unlock\`)"
+  read -r type key _ <<<"$line"
+  [[ $type == ssh-ed25519 && $key =~ ^[A-Za-z0-9+/]+=*$ ]] || die "boxdesk's host_key.pub isn't an ed25519 key"
+  install -d -m 700 "${KNOWN%/*}"
+  printf '%s %s %s\n' "$BOOT_HOST" "$type" "$key" >"$KNOWN.new"
+  chmod 600 "$KNOWN.new"
+  mv -f "$KNOWN.new" "$KNOWN"
+  echo "boxdesk-unlock: pinned the boot prompt's host key: $(ssh-keygen -lf "$KNOWN" | awk '{ print $2 }')"
+}
+
+key() {
+  if [[ ! -f $KEY ]]; then
+    install -d -m 700 "${KEY%/*}"
+    ssh-keygen -q -t ed25519 -N '' -C "boxdesk-boot-unlock@boxai" -f "$KEY"
+  fi
+  cat "$KEY.pub"
+}
+
+case "${1:-}" in
+  "") unlock ;;
+  trust) trust ;;
+  key) key ;;
+  *) sed -n '2,11p' "$0" >&2; exit 2 ;;
+esac

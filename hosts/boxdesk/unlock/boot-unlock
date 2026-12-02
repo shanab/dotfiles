@@ -1,0 +1,83 @@
+#!/usr/bin/ash
+# boot-unlock: what every login to boxdesk's boot SSH server runs (tinysshd -e), inside the
+# initramfs. It opens the root disk with the passphrase, then ends the prompt the encrypt
+# hook waits on, so the boot carries on. Homelab docs/boxdesk-unlock-spec.md, section 3.2.
+#
+# cryptsetup prompts without echo on a terminal (ssh -t), and reads one line otherwise.
+# The BOXDESK_UNLOCK_* variables are for tests: tinysshd refuses environment requests.
+PATH=${BOXDESK_UNLOCK_PATH:-/usr/bin:/usr/sbin:/bin:/sbin}
+cmdline=${BOXDESK_UNLOCK_CMDLINE:-/proc/cmdline}
+mapper=${BOXDESK_UNLOCK_MAPPER:-/dev/mapper}
+disks=${BOXDESK_UNLOCK_DISKS:-/dev/disk}
+proc=${BOXDESK_UNLOCK_PROC:-/proc}
+
+say() { echo "boxdesk boot: $*"; }
+
+cryptdevice=""
+# Words, as the kernel splits its command line.
+# shellcheck disable=SC2013
+for word in $(cat "$cmdline"); do
+  case $word in cryptdevice=*) cryptdevice=${word#cryptdevice=} ;; esac
+done
+[ -n "$cryptdevice" ] || { say "no cryptdevice= on the kernel command line"; exit 1; }
+
+# cryptdevice=<device>:<name>[:<options>], as the encrypt hook reads it
+spec=${cryptdevice%%:*}
+rest=${cryptdevice#*:}
+name=${rest%%:*}
+options=""
+case $rest in *:*) options=${rest#*:} ;; esac
+case $spec in
+  PARTUUID=*) device=$disks/by-partuuid/${spec#PARTUUID=} ;;
+  UUID=*) device=$disks/by-uuid/${spec#UUID=} ;;
+  PARTLABEL=*) device=$disks/by-partlabel/${spec#PARTLABEL=} ;;
+  LABEL=*) device=$disks/by-label/${spec#LABEL=} ;;
+  /dev/*) device=$spec ;;
+  *) say "can't read cryptdevice=$cryptdevice"; exit 1 ;;
+esac
+case $name in
+  "" | */* | *[!A-Za-z0-9_.-]*) say "can't read the mapping name in cryptdevice="; exit 1 ;;
+esac
+
+args=""
+old_ifs=$IFS
+IFS=,
+for option in $options; do
+  case $option in
+    allow-discards | discard) args="$args --allow-discards" ;;
+    no-read-workqueue | perf-no_read_workqueue) args="$args --perf-no_read_workqueue" ;;
+    no-write-workqueue | perf-no_write_workqueue) args="$args --perf-no_write_workqueue" ;;
+    sector-size=*) args="$args --sector-size ${option#*=}" ;;
+  esac
+done
+IFS=$old_ifs
+
+if [ -b "$mapper/$name" ]; then
+  say "the disk is already open; boxdesk is booting"
+  exit 0
+fi
+# Without Plymouth (or Omarchy's stand-in for it) the encrypt hook asks on the console in a
+# loop that only a passphrase typed there ends.
+if ! plymouth --ping 2>/dev/null; then
+  say "the boot is asking on the console, which this prompt can't answer; type the passphrase at the desk"
+  exit 1
+fi
+
+say "disk passphrase for $name"
+# $args holds only the flags built above; word splitting is meant.
+# shellcheck disable=SC2086
+if cryptsetup open --type luks $args "$device" "$name"; then
+  # The encrypt hook waits in `plymouth ask-for-password`: end that client (plymouthd keeps
+  # running). The hook then finds the disk open and carries on.
+  for dir in "$proc"/[0-9]*; do
+    [ "$(cat "$dir/comm" 2>/dev/null)" = plymouth ] && kill "${dir##*/}" 2>/dev/null
+  done
+  say "unlocked; boxdesk is booting"
+  exit 0
+fi
+if [ -b "$mapper/$name" ]; then
+  say "the disk was opened at the desk meanwhile; boxdesk is booting"
+  exit 0
+fi
+say "not unlocked"
+exit 1

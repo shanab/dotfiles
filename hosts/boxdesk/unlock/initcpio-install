@@ -1,0 +1,73 @@
+#!/bin/bash
+# mkinitcpio install hook boxdesk-unlock-ssh: boxdesk's boot SSH server, for unlocking the
+# disk from the phone or from boxai. zz-boxdesk-unlock.conf puts it right before encrypt.
+# Homelab docs/boxdesk-unlock-spec.md, section 3.2.
+#
+# Without what it needs (keys, the tinyssh host key, a static address) it warns and adds
+# nothing, so an image always builds. BOXDESK_UNLOCK_{ETC,SYSFS,LIB} are for tests.
+
+build() {
+  local etc=${BOXDESK_UNLOCK_ETC:-/etc/boxdesk-unlock} sysfs=${BOXDESK_UNLOCK_SYSFS:-/sys}
+  local keys hostkeys=$etc/tinyssh iface gateway address mac
+  local unlock=/usr/lib/boxdesk-unlock/boot-unlock
+  local unlock_src=${BOXDESK_UNLOCK_LIB:-/usr/lib/boxdesk-unlock}/boot-unlock
+
+  keys=$(grep -E '^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$' "$etc/authorized_keys" 2>/dev/null) || true
+  if [[ -z $keys ]]; then
+    warning "boxdesk-unlock-ssh: no ed25519 key in $etc/authorized_keys; no boot SSH server in this image"
+    return 0
+  fi
+  if [[ ! -s $hostkeys/ed25519.pk || ! -s $hostkeys/.ed25519.sk ]]; then
+    warning "boxdesk-unlock-ssh: no host key in $hostkeys (boxdesk apply unlock makes it); no boot SSH server in this image"
+    return 0
+  fi
+  if ! command -v tinysshd >/dev/null || [[ ! -x $unlock_src ]]; then
+    warning "boxdesk-unlock-ssh: tinysshd or $unlock is missing; no boot SSH server in this image"
+    return 0
+  fi
+
+  # The address boxdesk has now, on the card with the default route. It must be static:
+  # the initramfs has no DHCP client.
+  read -r iface gateway < <(ip -4 route show default |
+    awk '{ for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) } print d, g; exit }')
+  if [[ -z $iface || -z $gateway ]]; then
+    warning "boxdesk-unlock-ssh: no default route; no boot SSH server in this image"
+    return 0
+  fi
+  if ip -4 -o addr show dev "$iface" scope global | grep -qw dynamic; then
+    warning "boxdesk-unlock-ssh: $iface's address comes from DHCP; no boot SSH server in this image"
+    return 0
+  fi
+  address=$(ip -4 -o addr show dev "$iface" scope global | awk '{ print $4; exit }')
+  mac=$(cat "$sysfs/class/net/$iface/address" 2>/dev/null) || true
+  if [[ ! $address =~ ^[0-9.]+/[0-9]+$ || ! $mac =~ ^([0-9a-f]{2}:){5}[0-9a-f]{2}$ ]]; then
+    warning "boxdesk-unlock-ssh: couldn't read $iface's address or MAC; no boot SSH server in this image"
+    return 0
+  fi
+
+  # The card's driver (autodetect keeps only the loaded one), the server, the unlock program.
+  add_checked_modules '/drivers/net/'
+  add_binary tinysshd
+  add_binary cryptsetup
+  add_file "$unlock_src" "$unlock" 755
+  add_full_dir "$hostkeys"
+  add_dir /root 700
+  add_dir /root/.ssh 700
+  printf '%s\n' "$keys" | add_file - /root/.ssh/authorized_keys 600
+  # tinysshd looks up the user. Its shell is the unlock program too, in case -e were ignored.
+  if [[ ! -e $BUILDROOT/etc/passwd ]]; then
+    printf 'root:x:0:0:root:/root:%s\n' "$unlock" | add_file - /etc/passwd 644
+  fi
+  printf 'IFACE_MAC=%s\nADDRESS=%s\nGATEWAY=%s\n' "$mac" "$address" "$gateway" |
+    add_file - /etc/boxdesk-unlock/net 644
+  add_runscript
+}
+
+help() {
+  cat <<HELPEOF
+boxdesk's boot SSH server: tinysshd on boxdesk's static address, port 22, until the disk is
+open. Every login runs only /usr/lib/boxdesk-unlock/boot-unlock, which asks for the disk
+passphrase. Keys: /etc/boxdesk-unlock/authorized_keys (ed25519). Host key:
+/etc/boxdesk-unlock/tinyssh. Put it before encrypt (zz-boxdesk-unlock.conf does).
+HELPEOF
+}

@@ -1,0 +1,9 @@
+[Unit]
+Description=boxdesk: take back the one-time disk unlock 30 minutes after arming
+Documentation=https://github.com/shanab/dotfiles/tree/main/hosts/boxdesk/unlock
+
+# Started (restarted) by arm only; never at boot, where Omarchy removes the key itself.
+[Timer]
+OnActiveSec=30min
+AccuracySec=10s
+Unit=boxdesk-unlock-disarm.service

@@ -1,0 +1,68 @@
+#!/usr/bin/ash
+# mkinitcpio runtime hook boxdesk-unlock-ssh (install part: initcpio-install). Brings up
+# boxdesk's static address and starts tinysshd on it, port 22, before the encrypt hook
+# asks for the passphrase; stops both before the real system starts.
+# Homelab docs/boxdesk-unlock-spec.md, section 3.2. BOXDESK_UNLOCK_* are for tests.
+
+run_hook() {
+  local etc=${BOXDESK_UNLOCK_ETC:-/etc/boxdesk-unlock} sysfs=${BOXDESK_UNLOCK_SYSFS:-/sys}
+  local run=${BOXDESK_UNLOCK_RUN:-/run} dev="" dir IFACE_MAC="" ADDRESS="" GATEWAY=""
+
+  [ -r "$etc/net" ] || return 0
+  # shellcheck source=/dev/null  # written at build time by initcpio-install
+  . "$etc/net"
+  for dir in "$sysfs"/class/net/*; do
+    if [ "$(cat "$dir/address" 2>/dev/null)" = "$IFACE_MAC" ]; then
+      dev=${dir##*/}
+      break
+    fi
+  done
+  if [ -z "$dev" ]; then
+    echo "boxdesk-unlock-ssh: no network card with MAC $IFACE_MAC; no boot SSH server"
+    return 0
+  fi
+  if ! { ip link set "$dev" up && ip addr add "$ADDRESS" dev "$dev" &&
+    ip route add default via "$GATEWAY" dev "$dev"; }; then
+    echo "boxdesk-unlock-ssh: couldn't set up $dev; no boot SSH server"
+    ip addr flush dev "$dev" 2>/dev/null
+    ip link set "$dev" down 2>/dev/null
+    return 0
+  fi
+  echo "$dev" >"$run/boxdesk-unlock-ssh.dev"
+
+  # Plymouth's hook mounts devpts already; tinysshd needs it for a terminal.
+  if ! grep -q ' /dev/pts ' /proc/mounts; then
+    mkdir -p /dev/pts
+    mount -t devpts devpts /dev/pts -o nosuid,noexec,gid=5,mode=620 && : >"$run/boxdesk-unlock-ssh.pts"
+  fi
+
+  # One address, at most two connections; every login runs only boot-unlock (-e).
+  tcpsvd -c 2 "${ADDRESS%/*}" 22 \
+    tinysshd -e /usr/lib/boxdesk-unlock/boot-unlock -v "$etc/tinyssh" \
+    >>"$run/boxdesk-unlock-ssh.log" 2>&1 &
+  echo $! >"$run/boxdesk-unlock-ssh.pid"
+}
+
+run_cleanuphook() {
+  local run=${BOXDESK_UNLOCK_RUN:-/run} proc=${BOXDESK_UNLOCK_PROC:-/proc} dir dev
+
+  if [ -r "$run/boxdesk-unlock-ssh.pid" ]; then
+    kill "$(cat "$run/boxdesk-unlock-ssh.pid")" 2>/dev/null
+    rm -f "$run/boxdesk-unlock-ssh.pid"
+  fi
+  # Sessions still open (tcpsvd's children) go too.
+  for dir in "$proc"/[0-9]*; do
+    [ "$(cat "$dir/comm" 2>/dev/null)" = tinysshd ] && kill "${dir##*/}" 2>/dev/null
+  done
+  if [ -r "$run/boxdesk-unlock-ssh.dev" ]; then
+    dev=$(cat "$run/boxdesk-unlock-ssh.dev")
+    ip addr flush dev "$dev" 2>/dev/null
+    ip link set "$dev" down 2>/dev/null
+    rm -f "$run/boxdesk-unlock-ssh.dev"
+  fi
+  if [ -e "$run/boxdesk-unlock-ssh.pts" ]; then
+    umount /dev/pts 2>/dev/null
+    rm -f "$run/boxdesk-unlock-ssh.pts"
+  fi
+  return 0
+}

@@ -4,3 +4,20 @@ Host boxdesk
     User shanab
     IdentityFile ~/.ssh/id_ed25519_boxdesk
     IdentitiesOnly yes
+
+# boxdesk's boot SSH server, up only while boxdesk's disk waits for its passphrase
+# (dotfiles hosts/boxdesk/unlock): `boxdesk-unlock`. Its own host key, pinned by
+# `boxdesk-unlock trust`; every login can only answer the passphrase prompt.
+Host boxdesk-boot
+    HostName {{BOXDESK_IP}}
+    User root
+    IdentityFile ~/.ssh/boxdesk-boot-unlock
+    IdentitiesOnly yes
+    HostKeyAlias boxdesk-boot
+    UserKnownHostsFile ~/.ssh/known_hosts.boxdesk-boot
+    StrictHostKeyChecking yes
+    RequestTTY yes
+    ForwardAgent no
+    ForwardX11 no
+    ClearAllForwardings yes
+    ConnectTimeout 5

@@ -1,0 +1,209 @@
+#!/usr/bin/env bash
+# boxdesk-unlock: unlocking boxdesk's disk without the desk. `boxdesk` calls it:
+#
+#   boxdesk unlock-once     arm a one-time unlock for the next boot (no sudo: polkit rule)
+#   boxdesk unlock-cancel   take it back
+#   boxdesk unlock-enrol    add the enrolment keyslot, once, in a terminal at the desk
+#   boxdesk plan unlock     what `apply unlock` would change
+#   boxdesk apply unlock    boot SSH server keys and host key, then rebuild the UKI (sudo window)
+#   boxdesk status          includes `unlock` (this script's `status --json`)
+#
+# Homelab docs/boxdesk-unlock-spec.md. BOXDESK_UNLOCK_* override paths for tests.
+set -euo pipefail
+
+REPO="${BOXDESK_REPO:-$HOME/src/dotfiles}"
+HERE="$REPO/hosts/boxdesk/unlock"
+PRIVATE="${BOXDESK_PRIVATE:-$HOME/src/homelab/boxdesk/private.env}"
+ETC="${BOXDESK_UNLOCK_ETC:-/etc/boxdesk-unlock}"
+STATE="${BOXDESK_UNLOCK_STATE:-/var/lib/omarchy/passwordless-login}"
+MKINITCPIO_CONF="${BOXDESK_UNLOCK_MKINITCPIO_CONF:-/etc/mkinitcpio.conf}"
+MKINITCPIO_D="${BOXDESK_UNLOCK_MKINITCPIO_D:-/etc/mkinitcpio.conf.d}"
+LIMINE_CONF="${BOXDESK_UNLOCK_LIMINE_CONF:-/boot/limine.conf}"
+MENU_WAIT="${BOXDESK_UNLOCK_MENU_WAIT:-60}"   # seconds for limine-snapper-sync to list a new snapshot
+LIB="${BOXDESK_UNLOCK_LIB:-/usr/lib/boxdesk-unlock}"
+INITCPIO_INSTALL="${BOXDESK_UNLOCK_INITCPIO:-/usr/lib/initcpio/install}/boxdesk-unlock-ssh"
+PASSWORDLESS=omarchy-setup-security-passwordless-login
+
+die() { echo "boxdesk-unlock: $*" >&2; exit 1; }
+need_sudo() { sudo -n true 2>/dev/null || die "no sudo window: ask Ahmed to run omarchy-sudo-passwordless 15"; }
+
+passwordless() {
+  local dir
+  for dir in ${OMARCHY_PATH:+"$OMARCHY_PATH/bin"} /usr/share/omarchy/bin; do
+    [[ -x $dir/$PASSWORDLESS ]] && { echo "$dir/$PASSWORDLESS"; return 0; }
+  done
+  command -v "$PASSWORDLESS"
+}
+
+# The HOOKS line mkinitcpio builds from: mkinitcpio.conf, then the drop-ins in name order.
+composed_hooks() {
+  bash -c '
+    conf=$1 dir=$2
+    mapfile -t files < <(find "$dir" -maxdepth 1 -name "*.conf" -printf "%f\n" 2>/dev/null | LC_ALL=C sort -V)
+    source <(cat -- "$conf" "${files[@]/#/$dir/}" 2>/dev/null) >/dev/null 2>&1
+    echo "${HOOKS[*]}"' _ "$MKINITCPIO_CONF" "$MKINITCPIO_D"
+}
+
+# The installed boot keys: ed25519 lines only.
+key_count() { grep -cE '^ssh-ed25519 ' "$ETC/authorized_keys" 2>/dev/null || true; }
+
+status_json() {
+  local tool="" available=false armed=false mode=null timer=false disarm_at="" hooks keys host_key=false
+  local enrolled=null in_hooks=false
+  local -a errors=()
+
+  if tool=$(passwordless 2>/dev/null); then
+    available=true
+    "$tool" --active >/dev/null 2>&1 && armed=true
+  fi
+  if [[ $armed == true && -r $STATE ]]; then
+    local m r
+    m=$(sed -n 's/^MODE=//p' "$STATE"); r=$(sed -n 's/^REMAINING=//p' "$STATE")
+    case $m in
+      always) mode='"always"' ;;
+      count) [[ $r == 1 ]] && mode='"next boot"' || mode="\"next $r boots\"" ;;
+    esac
+  fi
+  if [[ $(systemctl show -p ActiveState --value boxdesk-unlock-disarm.timer 2>/dev/null) == active ]]; then
+    timer=true
+    disarm_at=$(systemctl list-timers --all --no-legend boxdesk-unlock-disarm.timer 2>/dev/null | awk '{ print $1, $2, $3, $4; exit }')
+  fi
+  if [[ -r $ETC/enrolled ]]; then
+    enrolled=$(jq -n --arg at "$(sed -n 's/^ENROLLED=//p' "$ETC/enrolled")" \
+      --arg slot "$(sed -n 's/^KEY_SLOT=//p' "$ETC/enrolled")" '{at: $at, slot: ($slot | tonumber? // $slot)}')
+  fi
+  hooks=$(composed_hooks)
+  keys=$(key_count)
+  [[ -s $ETC/host_key.pub ]] && host_key=true
+  [[ " $hooks " == *" boxdesk-unlock-ssh encrypt "* ]] && in_hooks=true
+
+  if [[ $armed == true && $mode == '"always"' ]]; then
+    errors+=("Passwordless Login is set to Always: the disk opens itself at every boot")
+  elif [[ $armed == true && $timer == false ]]; then
+    errors+=("the one-time unlock is armed outside a 30-minute window: run boxdesk unlock-cancel")
+  fi
+  [[ " $hooks " == *" encrypt "* ]] ||
+    errors+=("the initramfs no longer uses busybox encrypt: the unlock design needs a review")
+  if ((keys > 0)) && [[ $in_hooks == false ]]; then
+    errors+=("boot SSH keys are installed but boxdesk-unlock-ssh isn't right before encrypt in HOOKS")
+  fi
+
+  jq -n --argjson available "$available" --argjson armed "$armed" --argjson mode "$mode" \
+    --argjson timer "$timer" --arg disarm_at "$disarm_at" --argjson enrolled "$enrolled" \
+    --arg hooks "$hooks" --argjson keys "${keys:-0}" --argjson host_key "$host_key" \
+    --argjson in_hooks "$in_hooks" \
+    --argjson errors "$(printf '%s\n' "${errors[@]}" | jq -R . | jq -s 'map(select(length > 0))')" \
+    '{passwordless_login: $available, enrolled: $enrolled,
+      armed: $armed, mode: $mode, disarm_timer: $timer, disarm_at: (if $disarm_at == "" then null else $disarm_at end),
+      boot_ssh: {keys: $keys, host_key: $host_key, in_hooks: $in_hooks},
+      hooks: $hooks, errors: $errors}'
+}
+
+# The boot keys rendered from the template, checked: ed25519 only, as tinysshd takes.
+render_keys() {
+  local out
+  [[ -r $PRIVATE ]] || die "no private values at $PRIVATE (see hosts/boxdesk/private.env.example)"
+  out=$("$REPO/linux/bin/render-private" "$PRIVATE" "$HERE/authorized_keys.tmpl") || exit 1
+  if grep -vE '^\s*(#|$)' <<<"$out" | grep -vqE '^ssh-ed25519 '; then
+    die "authorized_keys.tmpl renders a key that isn't ssh-ed25519; tinysshd takes only ed25519"
+  fi
+  printf '%s\n' "$out"
+}
+
+snapshot_listed() { # snapshot N has an entry in Limine's menu
+  sudo -n grep -qE "^[[:space:]]*///$1[[:space:]]" "$LIMINE_CONF"
+}
+
+rebuild_uki() {
+  local log status
+  if command -v omarchy-boot-rebuild >/dev/null; then
+    sudo -n omarchy-boot-rebuild
+    return
+  fi
+  # Omarchy 4.5: limine-mkinitcpio reports a kernel it couldn't build and still exits 0.
+  log=$(mktemp)
+  set +e
+  sudo -n limine-mkinitcpio 2>&1 | tee "$log"
+  status=${PIPESTATUS[0]}
+  set -e
+  if ((status != 0)) || grep -q 'mkinitcpio failed for kernel' "$log"; then
+    rm -f "$log"
+    die "the UKI rebuild failed; the snapshot above boots the previous image from the Limine menu"
+  fi
+  grep 'boxdesk-unlock-ssh' "$log" || true
+  rm -f "$log"
+}
+
+plan() {
+  local rendered
+  rendered=$(render_keys)
+  if [[ -e $ETC/authorized_keys ]]; then
+    diff -u --label "$ETC/authorized_keys" --label "rendered authorized_keys.tmpl" \
+      "$ETC/authorized_keys" <(printf '%s\n' "$rendered") && echo "authorized_keys: unchanged"
+  else
+    echo "+ $ETC/authorized_keys (new, $(grep -cE '^ssh-ed25519 ' <<<"$rendered" || true) keys)"
+  fi
+  [[ -s $ETC/host_key.pub ]] && echo "host key: $(cat "$ETC/host_key.pub")" || echo "+ host key (new, tinysshd-makekey)"
+  echo "HOOKS: $(composed_hooks)"
+  echo "apply also takes a snapshot, checks the Limine menu lists it, and rebuilds the UKI"
+}
+
+apply() {
+  local rendered tmp before after
+  need_sudo
+  [[ -f $INITCPIO_INSTALL && -x $LIB/boot-unlock ]] ||
+    die "the unlock files aren't installed: boxdesk apply pkgs first"
+  command -v tinysshd-makekey >/dev/null || die "tinyssh isn't installed: boxdesk apply pkgs first"
+  rendered=$(render_keys)
+
+  # A snapshot Limine can boot back to, before the initramfs changes.
+  before=$(sudo -n snapper --jsonout -c root list | jq '[.root[].number] | max')
+  omarchy-snapshot create >/dev/null || die "the snapshot failed; nothing changed"
+  after=$(sudo -n snapper --jsonout -c root list | jq '[.root[].number] | max')
+  ((after > before)) || die "no new snapshot; nothing changed"
+  for _ in $(seq "$MENU_WAIT"); do snapshot_listed "$after" && break; sleep 1; done
+  snapshot_listed "$after" || die "snapshot $after isn't in the Limine menu; nothing changed"
+  echo "snapshot $after is in the Limine menu"
+
+  tmp=$(mktemp)
+  printf '%s\n' "$rendered" >"$tmp"
+  sudo -n install -d -m 755 "$ETC"
+  sudo -n install -m 644 "$tmp" "$ETC/authorized_keys"
+  rm -f "$tmp"
+  if ! sudo -n test -s "$ETC/tinyssh/ed25519.pk"; then
+    sudo -n tinysshd-makekey "$ETC/tinyssh" >/dev/null
+  fi
+  sudo -n tinysshd-printkey "$ETC/tinyssh" | grep '^ssh-ed25519 ' | sudo -n tee "$ETC/host_key.pub.new" >/dev/null
+  sudo -n chmod 644 "$ETC/host_key.pub.new"
+  sudo -n mv -fT "$ETC/host_key.pub.new" "$ETC/host_key.pub"
+  rebuild_uki
+  echo "boot SSH server: $(key_count) keys; host key $(cut -d' ' -f1,2 "$ETC/host_key.pub")"
+}
+
+case "${1:-}" in
+  once)
+    if ! systemctl start boxdesk-unlock-once.service; then
+      journalctl -u boxdesk-unlock-once.service -n 20 --no-pager -o cat >&2 || true
+      die "not armed"
+    fi
+    journalctl -u boxdesk-unlock-once.service -n 1 --no-pager -o cat 2>/dev/null || true
+    ;;
+  cancel)
+    if ! systemctl start boxdesk-unlock-disarm.service; then
+      journalctl -u boxdesk-unlock-disarm.service -n 20 --no-pager -o cat >&2 || true
+      die "not disarmed"
+    fi
+    journalctl -u boxdesk-unlock-disarm.service -n 1 --no-pager -o cat 2>/dev/null || true
+    ;;
+  enrol)
+    [[ -t 0 ]] || die "run this in a terminal at boxdesk: it asks for the disk passphrase"
+    exec sudo "$LIB/enrol"
+    ;;
+  status)
+    [[ ${2:-} == --json ]] || die "status --json"
+    status_json
+    ;;
+  plan) plan ;;
+  apply) apply ;;
+  *) sed -n '2,10p' "$0" >&2; exit 2 ;;
+esac

@@ -1,0 +1,9 @@
+[Unit]
+Description=boxdesk: take back the one-time disk unlock
+Documentation=https://github.com/shanab/dotfiles/tree/main/hosts/boxdesk/unlock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/boxdesk-unlock/disarm
+# Omarchy rebuilds the UKI while disarming.
+TimeoutStartSec=15min

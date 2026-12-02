@@ -1,0 +1,12 @@
+// boxdesk: user shanab may start the two one-time unlock units without sudo, and nothing
+// else: arm (boxdesk-unlock-once.service) and disarm (boxdesk-unlock-disarm.service).
+// Homelab docs/boxdesk-unlock-spec.md, section 3.1.
+polkit.addRule(function (action, subject) {
+  if (action.id === "org.freedesktop.systemd1.manage-units" &&
+      subject.user === "shanab" &&
+      action.lookup("verb") === "start" &&
+      (action.lookup("unit") === "boxdesk-unlock-once.service" ||
+       action.lookup("unit") === "boxdesk-unlock-disarm.service")) {
+    return polkit.Result.YES;
+  }
+});

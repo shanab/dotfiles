@@ -2,11 +2,12 @@
 # boxdesk: the agent interface to this machine. See ../AGENTS.md.
 #
 #   boxdesk status [--json]
-#   boxdesk plan  home|pkgs|os|private
-#   boxdesk apply home|pkgs|os|private
+#   boxdesk plan  home|pkgs|os|private|unlock
+#   boxdesk apply home|pkgs|os|private|unlock
 #   boxdesk rollback home
+#   boxdesk unlock-once|unlock-cancel|unlock-enrol   (hosts/boxdesk/unlock/boxdesk-unlock)
 #
-# status and plan never change anything. apply pkgs|os need a sudo window
+# status and plan never change anything. apply pkgs|os|unlock need a sudo window
 # (omarchy-sudo-passwordless) that Ahmed opens himself. private renders ~/.ssh/config from
 # hosts/boxdesk/ssh/config.tmpl with values from the homelab repo (boxdesk/private.env).
 set -euo pipefail
@@ -31,6 +32,7 @@ BASELINE="$HOST/baseline/pacman-explicit.txt"
 HM_PROFILE="$HOME/.local/state/nix/profiles/home-manager"
 PRIVATE="${BOXDESK_PRIVATE:-$HOME/src/homelab/boxdesk/private.env}"
 STATE="$HOME/.local/state/boxdesk"
+UNLOCK="$HOST/unlock/boxdesk-unlock"   # disk unlock without the desk (homelab docs/boxdesk-unlock-spec.md)
 REBOOT_PKGS='^(linux|linux-omarchy|linux-firmware.*|hyprland|mesa|systemd|amd-ucode)$'
 
 die() { echo "boxdesk: $*" >&2; exit 1; }
@@ -83,7 +85,7 @@ boxai_key_json() {
 
 status_json() {
   local channel version omarchy_updates arch_updates reboot_pkgs migrations snapshots \
-    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window priv boxai_key
+    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window priv boxai_key unlock
   version=$(omarchy-version 2>/dev/null || echo unknown)
   channel=$(omarchy-version-channel 2>/dev/null || echo unknown)
   # Both commands exit 0 only when something is pending, and print a message otherwise.
@@ -117,6 +119,7 @@ status_json() {
   sudo -n true 2>/dev/null && sudo_window=true || sudo_window=false
   priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
   boxai_key=$(boxai_key_json)
+  unlock=$("$UNLOCK" status --json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$unlock" || unlock=null
 
   jq -n \
     --arg version "$version" --arg channel "$channel" \
@@ -126,7 +129,7 @@ status_json() {
     --argjson dotfile_drift "$dotfile_drift" --argjson pkg_drift "$pkg_drift" --argjson dupes "$dupes" \
     --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
     --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
-    --argjson priv "$priv" --argjson boxai_key "$boxai_key" \
+    --argjson priv "$priv" --argjson boxai_key "$boxai_key" --argjson unlock "$unlock" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
     --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
@@ -139,6 +142,7 @@ status_json() {
       drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes,
               private_files_differ: $priv},
       boxai_key: $boxai_key,
+      unlock: $unlock,
       failed_units: {system: $failed_sys, user: $failed_user},
       free_space_gib: $free_gib,
       sudo_window: $sudo_window
@@ -175,7 +179,8 @@ plan() {
         fi
       done < <(private_files)
       ;;
-    *) die "plan home|pkgs|os|private" ;;
+    unlock) "$UNLOCK" plan ;;
+    *) die "plan home|pkgs|os|private|unlock" ;;
   esac
 }
 
@@ -215,7 +220,8 @@ apply() {
         echo "installed: $target"
       done < <(private_files)
       ;;
-    *) die "apply home|pkgs|os|private" ;;
+    unlock) "$UNLOCK" apply ;;
+    *) die "apply home|pkgs|os|private|unlock" ;;
   esac
 }
 
@@ -232,5 +238,6 @@ case "${1:-}" in
   plan) plan "${2:-}" ;;
   apply) apply "${2:-}" ;;
   rollback) rollback "${2:-}" ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  unlock-once | unlock-cancel | unlock-enrol) exec "$UNLOCK" "${1#unlock-}" ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac

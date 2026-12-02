@@ -1,0 +1,21 @@
+#!/usr/bin/env bash
+# disarm: take back an armed one-time unlock. Runs as root from boxdesk-unlock-disarm.service,
+# started by boxdesk-unlock-disarm.timer 30 minutes after arming, or by `boxdesk unlock-cancel`.
+# Omarchy removes the keyslot before it rebuilds the UKI, and keeps its state until the slot
+# is confirmed gone. Homelab docs/boxdesk-unlock-spec.md, section 3.1.
+set -euo pipefail
+# shellcheck source=common.sh
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/common.sh"
+
+need_root
+if ! passwordless=$(omarchy_command "$PASSWORDLESS"); then
+  echo "boxdesk-unlock: nothing to disarm (no Passwordless Login on Omarchy $(omarchy_version))"
+  exit 0
+fi
+
+"$passwordless" __disable || die "Omarchy's Passwordless Login didn't disarm (see above)"
+systemctl stop "$DISARM_TIMER" 2>/dev/null || true
+if "$passwordless" --active; then
+  die "Passwordless Login is still active after disarming"
+fi
+echo "boxdesk-unlock: disarmed; the next boot asks for the passphrase"

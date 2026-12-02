@@ -10,7 +10,7 @@ let
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
 in
 {
-  imports = [ ./boxai/herdr.nix ./boxai/finance.nix ./boxai/backup.nix ./boxai/git.nix ./boxai/discord.nix ./boxai/voice.nix ];
+  imports = [ ./boxai/herdr.nix ./boxai/finance.nix ./boxai/backup.nix ./boxai/git.nix ./boxai/discord.nix ./boxai/voice.nix ./boxai/unlock.nix ];
 
   # Ubuntu ships shared-mime-info; one owner per tool.
   xdg.mime.enable = false;

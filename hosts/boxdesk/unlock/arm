@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# arm: unlock boxdesk's disk by itself at the next boot, once. Runs as root from
+# boxdesk-unlock-once.service, which user shanab may start (50-boxdesk-unlock.rules);
+# `boxdesk unlock-once` does that. Homelab docs/boxdesk-unlock-spec.md, section 3.1.
+#
+# 1. Start the 30-minute disarm timer, so a failure further on still ends disarmed.
+# 2. Omarchy's Passwordless Login (4.6+), "Next boot": a new keyfile in a new keyslot, built
+#    into the UKI. It needs an existing key on stdin: the enrolment key.
+# Omarchy removes the keyslot at the next boot (omarchy-passwordless-login-expire.service).
+set -euo pipefail
+# shellcheck source=common.sh
+. "$(dirname -- "$(readlink -f -- "${BASH_SOURCE[0]}")")/common.sh"
+
+need_root
+check_enrol_key
+passwordless=$(omarchy_command "$PASSWORDLESS") ||
+  die "needs Omarchy 4.6 or later (Passwordless Login); boxdesk runs $(omarchy_version)"
+
+systemctl restart "$DISARM_TIMER" || die "couldn't start $DISARM_TIMER; not arming"
+
+if ! "$passwordless" __enable 1 <"$ENROL_KEY"; then
+  die "Omarchy's Passwordless Login didn't arm (see above); $DISARM_TIMER still runs"
+fi
+"$passwordless" --active || die "Omarchy doesn't report Passwordless Login active after arming"
+
+echo "boxdesk-unlock: armed for the next boot; disarmed at $(date -d '+30 min' +%H:%M) unless boxdesk boots first"

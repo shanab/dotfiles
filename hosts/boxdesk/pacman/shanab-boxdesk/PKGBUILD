@@ -7,10 +7,13 @@
 # It installs one file: /usr/lib/sysusers.d/shanab-boxdesk.conf (shanab-boxdesk.sysusers),
 # the groups shanab needs, which pacman's sysusers hook applies. Change it: edit the file,
 # update sha256sums (`makepkg -g`), bump pkgrel.
+#
+# It also installs the disk unlock files from ../../unlock (its install.sh; homelab
+# docs/boxdesk-unlock-spec.md). Change one: bump pkgrel.
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=4
+pkgrel=5
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -23,10 +26,12 @@ depends=(
   ghostty          # terminal, same as the Mac (cmux runs Ghostty); config from the dotfiles
   ttf-jetbrains-mono # the Mac's terminal font (Omarchy ships only the Nerd Font variant)
   ssh-tpm-agent    # boxdesk's key for boxai lives in the vTPM (homelab docs/boxdesk-herdr-on-boxai-spec.md)
+  tinyssh          # the boot SSH server for unlocking the disk (homelab docs/boxdesk-unlock-spec.md)
 )
 source=('shanab-boxdesk.sysusers')
 sha256sums=('fd0e54c5369e430ba8704d761642119bfe26cc850a6c814b0c077c4061328fc6')
 
 package() {
   install -Dm644 shanab-boxdesk.sysusers "$pkgdir/usr/lib/sysusers.d/shanab-boxdesk.conf"
+  "$startdir/../../unlock/install.sh" "$pkgdir"
 }

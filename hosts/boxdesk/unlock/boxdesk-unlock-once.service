@@ -1,0 +1,9 @@
+[Unit]
+Description=boxdesk: unlock the disk by itself at the next boot, once
+Documentation=https://github.com/shanab/dotfiles/tree/main/hosts/boxdesk/unlock
+
+[Service]
+Type=oneshot
+ExecStart=/usr/lib/boxdesk-unlock/arm
+# Omarchy rebuilds the UKI while arming.
+TimeoutStartSec=15min
