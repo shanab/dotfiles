@@ -1,4 +1,7 @@
+# ~/.ssh/authorized_keys on boxai, rendered by `boxai apply private` from the dotfiles
+# (hosts/boxai/ssh/authorized_keys.tmpl). Edit the template, not this file.
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIMTKQte/6zjx1xYqeOJvAH4HHNFLUjpSj/2NfC3+Rs2Q work-laptop-agent
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJB8i5736xGXUFcNtI+y324UculSEBQ097Tbiz8hYLUD homelab
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIO9r1Vs0Y0Pn8p4Dotfb61iMzispngNo4Lp7csZfNsnX herdr-mobile
 restrict,command="git-shell -c \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGeqL+9BBm9uHokw27bL/N5Ef+iPd3xXh1IarDzM2DoY boxdesk-git@boxai
+restrict,pty,from="{{BOXDESK_IP}}" ecdsa-sha2-nistp256 AAAAE2VjZHNhLXNoYTItbmlzdHAyNTYAAAAIbmlzdHAyNTYAAABBBKQQNxOihBjEb2NkW0njXdrX4jLiwV9MLFuzehjmwMwPd1GeTAPfCkteL+lP2oKZdLozTdh18AA54058IsEdt9U= boxdesk-tpm@boxai

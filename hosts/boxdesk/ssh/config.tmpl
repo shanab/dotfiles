@@ -1,6 +1,9 @@
 # ~/.ssh/config on boxdesk, rendered by `boxdesk apply private` (dotfiles hosts/boxdesk/ssh/config.tmpl).
+# The key lives in boxdesk's vTPM and only ssh-tpm-agent can use it (nix/boxdesk/herdr.nix).
 Host boxai
     HostName {{BOXAI_IP}}
     User shanab
-    IdentityFile ~/.ssh/id_ed25519_boxai
+    IdentityAgent ${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock
+    IdentityFile ~/.ssh/id_ecdsa_boxai.pub
     IdentitiesOnly yes
+    ForwardAgent no
