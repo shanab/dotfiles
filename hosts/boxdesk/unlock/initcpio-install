@@ -29,7 +29,7 @@ build() {
   # The address boxdesk has now, on the card with the default route. It must be static:
   # the initramfs has no DHCP client.
   read -r iface gateway < <(ip -4 route show default |
-    awk '{ for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) } print d, g; exit }')
+    awk '{ for (i = 1; i < NF; i++) { if ($i == "dev") d = $(i + 1); if ($i == "via") g = $(i + 1) } print d, g; exit }') || true
   if [[ -z $iface || -z $gateway ]]; then
     warning "boxdesk-unlock-ssh: no default route; no boot SSH server in this image"
     return 0
@@ -45,12 +45,16 @@ build() {
     return 0
   fi
 
-  # The card's driver (autodetect keeps only the loaded one), the server, the unlock program.
-  add_checked_modules '/drivers/net/'
+  # The card's driver, if it's a module (add_checked_modules would count a built-in driver as
+  # a build error), the server, the unlock program.
+  if [[ -e $sysfs/class/net/$iface/device/driver/module ]]; then
+    add_module "$(basename "$(readlink -f "$sysfs/class/net/$iface/device/driver/module")")"
+  fi
   add_binary tinysshd
   add_binary cryptsetup
   add_file "$unlock_src" "$unlock" 755
-  add_full_dir "$hostkeys"
+  add_file "$hostkeys/ed25519.pk" "$hostkeys/ed25519.pk" 644
+  add_file "$hostkeys/.ed25519.sk" "$hostkeys/.ed25519.sk" 600
   add_dir /root 700
   add_dir /root/.ssh 700
   printf '%s\n' "$keys" | add_file - /root/.ssh/authorized_keys 600

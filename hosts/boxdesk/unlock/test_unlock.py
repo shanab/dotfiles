@@ -404,8 +404,10 @@ class InstallHook(UnitTest):
         lib.mkdir()
         shutil.copy(HERE / "boot-unlock", lib / "boot-unlock")
         net = self.sb.dir / "sys/class/net/ens18"
-        net.mkdir(parents=True)
+        (net / "device/driver").mkdir(parents=True)
         (net / "address").write_text("bc:24:11:aa:bb:cc\n")
+        (self.sb.dir / "sys/module/virtio_net").mkdir(parents=True)
+        (net / "device/driver/module").symlink_to(self.sb.dir / "sys/module/virtio_net")
         (self.sb.etc / "tinyssh").mkdir()
         (self.sb.etc / "tinyssh/ed25519.pk").write_text("pk")
         (self.sb.etc / "tinyssh/.ed25519.sk").write_text("sk")
@@ -417,7 +419,7 @@ class InstallHook(UnitTest):
     def build(self, env=None):
         script = f"""
         calls="$FAKE_TEXT_LOG"
-        for f in add_checked_modules add_binary add_full_dir add_dir add_runscript; do
+        for f in add_module add_checked_modules add_binary add_full_dir add_dir add_runscript; do
           eval "$f() {{ echo \\"$f \\$*\\" >>\\"$calls\\"; }}"
         done
         add_file() {{ if [ "$1" = - ]; then echo "add_file - $2 $3: $(cat)" >>"$calls"; else echo "add_file $*" >>"$calls"; fi; }}
@@ -436,7 +438,9 @@ class InstallHook(UnitTest):
         self.assertNotIn("ssh-rsa", calls)
         self.assertIn("add_file - /etc/boxdesk-unlock/net 644: IFACE_MAC=bc:24:11:aa:bb:cc\nADDRESS=192.0.2.14/24\nGATEWAY=192.0.2.1", calls)
         self.assertIn("add_file - /etc/passwd 644: root:x:0:0:root:/root:/usr/lib/boxdesk-unlock/boot-unlock", calls)
-        self.assertIn(f"add_full_dir {self.sb.etc}/tinyssh", calls)
+        self.assertIn("add_module virtio_net", calls)
+        self.assertIn(f"add_file {self.sb.etc}/tinyssh/.ed25519.sk {self.sb.etc}/tinyssh/.ed25519.sk 600", calls)
+        self.assertIn(f"add_file {self.sb.etc}/tinyssh/ed25519.pk {self.sb.etc}/tinyssh/ed25519.pk 644", calls)
         self.assertTrue(calls.rstrip().endswith("add_runscript"))
         self.assertNotIn("warning", calls)
 
@@ -461,6 +465,19 @@ class InstallHook(UnitTest):
         self.sb.remove("tinysshd")
         calls = self.build()
         self.assertIn("tinysshd or", calls)
+        self.assertNotIn("add_runscript", calls)
+
+    def test_should_not_add_a_module_for_a_built_in_driver(self):
+        (self.sb.dir / "sys/class/net/ens18/device/driver/module").unlink()
+        calls = self.build()
+        self.assertNotIn("add_module", calls)
+        self.assertNotIn("add_checked_modules", calls)
+        self.assertIn("add_runscript", calls)
+
+    def test_should_skip_without_a_default_route(self):
+        self.sb.fake("ip", "#!/bin/sh\nexit 0\n")
+        calls = self.build()
+        self.assertIn("no default route", calls)
         self.assertNotIn("add_runscript", calls)
 
     def test_should_keep_an_existing_passwd(self):
