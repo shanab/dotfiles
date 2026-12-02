@@ -207,7 +207,7 @@ def append(path: str, rec: dict, max_bytes: int = MAX_SPOOL, wait_s: float = 1.0
     wasn't free within wait_s: the event is dropped rather than slowing Claude down."""
     d = os.path.dirname(path)
     os.makedirs(d, mode=0o700, exist_ok=True)
-    with open(os.path.join(d, "spool.lock"), "a") as lock:
+    with os.fdopen(os.open(os.path.join(d, "spool.lock"), os.O_WRONLY | os.O_CREAT, 0o600), "w") as lock:
         deadline = time.monotonic() + wait_s
         while True:
             try:

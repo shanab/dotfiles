@@ -32,6 +32,19 @@ foreground() {
     jq -r 'select(.state != "finished") | .foreground.name // "starting"' 2>/dev/null || true
 }
 
+# The same, but a terminal still "starting" gets up to STARTING_WAIT_S (20) seconds to settle: right after
+# `hc server start`, terminals restored from before a reboot report "starting", then become shells.
+settled_foreground() {
+  local fg i
+  fg=$(foreground)
+  for ((i = 0; i < ${STARTING_WAIT_S:-20} * 2; i++)); do
+    [[ $fg == starting ]] || break
+    sleep 0.5
+    fg=$(foreground)
+  done
+  echo "$fg"
+}
+
 last_session() { jq -r '.tracker.session_id // empty' "$STATE/state.json" 2>/dev/null || true; }
 
 # Sets RESUME (a session id or empty) from --resume <id> / --fresh; $1 is the default when neither is given.
@@ -89,9 +102,10 @@ case "${1:-}" in
   start)
     shift
     parse_mode "" "$@"
-    case "$(foreground)" in
+    fg=$(settled_foreground)
+    case "$fg" in
       "" | bash | zsh | sh | dash) launch ;;  # missing, finished, or a kept terminal back as a shell
-      *) echo "$TERMINAL: already running ($(foreground))" ;;
+      *) echo "$TERMINAL: already running ($fg)" ;;  # still "starting" after the wait counts as running
     esac
     ;;
   restart)

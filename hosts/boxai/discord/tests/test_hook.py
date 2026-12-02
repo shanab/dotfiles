@@ -146,6 +146,7 @@ def test_should_rotate_when_spool_too_big(tmp_path):
     assert os.path.exists(p + ".1") and len(lines(p)) < 5
     assert oct(os.stat(p).st_mode & 0o777) == "0o600"
     assert oct(os.stat(os.path.dirname(p)).st_mode & 0o777) == "0o700"
+    assert oct(os.stat(os.path.join(os.path.dirname(p), "spool.lock")).st_mode & 0o777) == "0o600"
 
 
 def test_should_drop_event_when_lock_held(tmp_path):

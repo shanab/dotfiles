@@ -22,7 +22,11 @@ def env(tmp_path):
     (bin_ / "hc").write_text(f"""#!{BASH}
 printf '%s\\0' "$@" >> {log}; echo >> {log}
 case "$1" in
-  get) [[ -s "$FAKE_TERM" ]] && cat "$FAKE_TERM" || {{ echo '{{"error":{{"kind":"not_found"}}}}' >&2; exit 3; }} ;;
+  get)
+    # "$FAKE_TERM.starting" holds how many more answers report no foreground program yet
+    n=$(cat "$FAKE_TERM.starting" 2>/dev/null || echo 0)
+    if (( n > 0 )); then echo $((n - 1)) > "$FAKE_TERM.starting"; echo '{{"state":"live","foreground":null}}'; exit 0; fi
+    [[ -s "$FAKE_TERM" ]] && cat "$FAKE_TERM" || {{ echo '{{"error":{{"kind":"not_found"}}}}' >&2; exit 3; }} ;;
   kill) [[ -s "$FAKE_TERM" ]] && echo '{{"state":"finished"}}' > "$FAKE_TERM" ;;
   rm) : > "$FAKE_TERM" ;;
 esac
@@ -131,3 +135,30 @@ def test_should_print_usage_when_no_command(env):
     e, _ = env
     r = session(e)
     assert r.returncode == 2 and "discord-session start" in r.stdout
+
+
+def restored(tmp, fg, starting):
+    """A terminal herdr-core restored at boot: `starting` answers without a program, then `fg`."""
+    term(tmp, fg)
+    (tmp / "term.json.starting").write_text(str(starting))
+
+
+def test_start_should_replace_restored_terminal_when_it_settles_as_a_shell(env):
+    e, tmp = env
+    restored(tmp, "zsh", 3)
+    r = session(e, "start")
+    assert r.returncode == 0 and r.stdout.strip() == "discord: started" and len(runs(tmp)) == 1
+
+
+def test_start_should_leave_restored_terminal_when_it_settles_as_claude(env):
+    e, tmp = env
+    restored(tmp, "claude", 3)
+    r = session(e, "start")
+    assert "already running (claude)" in r.stdout and runs(tmp) == []
+
+
+def test_start_should_count_starting_as_running_after_the_wait(env):
+    e, tmp = env
+    restored(tmp, "zsh", 999)
+    r = session(dict(e, STARTING_WAIT_S="1"), "start")
+    assert "already running (starting)" in r.stdout and runs(tmp) == []

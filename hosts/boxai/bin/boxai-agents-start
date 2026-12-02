@@ -19,12 +19,24 @@ hc server start >/dev/null
 # ensure <name> <cwd> <command...>: run the command in a named terminal unless
 # that terminal is already running it. After a reboot, a kept terminal comes
 # back as a plain shell, so it is replaced.
+# The program in the terminal: empty when there is no terminal or it finished,
+# "starting" while it has no program yet (a launcher that hasn't become the program).
+foreground() {
+  hc get "$1" --json 2>/dev/null | jq -r 'select(.state != "finished") | .foreground.name // "starting"' || true
+}
+
 ensure() {
   local name="$1" cwd="$2"; shift 2
-  local fg
-  # The program in the terminal: empty when there is no terminal or it finished,
-  # "starting" while the launcher (env) hasn't become the program yet.
-  fg=$(hc get "$name" --json 2>/dev/null | jq -r 'select(.state != "finished") | .foreground.name // "starting"' || true)
+  local fg i
+  # Right after `hc server start`, terminals restored from before a reboot report "starting" for a
+  # moment and then settle as shells (2026-12-02). Give a "starting" terminal up to STARTING_WAIT_S
+  # (20) seconds to settle before deciding; one still starting after that counts as running.
+  fg=$(foreground "$name")
+  for ((i = 0; i < ${STARTING_WAIT_S:-20} * 2; i++)); do
+    [[ $fg == starting ]] || break
+    sleep 0.5
+    fg=$(foreground "$name")
+  done
   case "$fg" in
     "" | bash | zsh | sh | dash) ;; # missing, finished, or a kept terminal back as a shell after a reboot
     *)
