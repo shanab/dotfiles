@@ -9,7 +9,7 @@
 set -euo pipefail
 T=/tmp/bx-unlock-test
 rm -rf "$T"
-mkdir -p -m 700 "$T"
+mkdir -m 700 "$T"
 mkdir -p "$T"/{lib,etc,initcpio/hooks,initcpio/install,pkg,src}
 cd "$T"
 cp -a /tmp/bx-unlock-in/. src/
@@ -18,6 +18,7 @@ cp -a /tmp/bx-unlock-in/. src/
 desc=$(bsdtar -xOf /var/lib/pacman/sync/extra.db 'tinyssh-[0-9]*/desc' 2>/dev/null || tar -xOf /var/lib/pacman/sync/extra.db --wildcards 'tinyssh-[0-9]*/desc')
 file=$(awk '/^%FILENAME%$/ { getline; print }' <<<"$desc")
 sum=$(awk '/^%SHA256SUM%$/ { getline; print }' <<<"$desc")
+# shellcheck disable=SC2016  # pacman's own $repo and $arch, replaced here
 server=$(awk -F' *= *' '/^Server/ { print $2; exit }' /etc/pacman.d/mirrorlist | sed 's/\$repo/extra/; s/\$arch/x86_64/')
 echo "tinyssh: $file from $server"
 curl -fsSL -o "$file" "$server/$file"
@@ -53,6 +54,6 @@ echo "--- run hooks"; grep -E '^(EARLY|LATE|CLEANUP)?HOOKS=' x/config
 echo "--- net"; cat x/etc/boxdesk-unlock/net
 echo "--- passwd"; cat x/etc/passwd
 echo "--- modules (net)"; find x/usr/lib/modules -name 'virtio_net*' -o -name 'net_failover*' | sed 's|.*/||'
-ls -la x/root/.ssh x/etc/boxdesk-unlock/tinyssh | sed "s|$T|\$T|g"
+find x/root/.ssh x/etc/boxdesk-unlock/tinyssh -printf "%m %p\n"
 rm -rf x
 ls -l test.img /usr/lib/modules/"$(uname -r)"/vmlinuz

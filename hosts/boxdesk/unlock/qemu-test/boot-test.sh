@@ -13,7 +13,8 @@ QEMU=${QEMU:-qemu-system-x86_64}
 PORT=22922
 PARTUUID=0b5e9f6a-7c1d-4e2f-9a3b-5c6d7e8f9a0b
 PASS=bx-unlock-test-only
-. rootfs/etc/boxdesk-unlock/net      # IFACE_MAC, ADDRESS, GATEWAY recorded from boxdesk
+# shellcheck source=/dev/null  # IFACE_MAC, ADDRESS, GATEWAY, recorded from boxdesk
+. rootfs/etc/boxdesk-unlock/net
 GUEST=${ADDRESS%/*}
 NET=${ADDRESS%.*}.0/${ADDRESS#*/}
 fail() { echo "FAIL: $*"; exit 1; }
