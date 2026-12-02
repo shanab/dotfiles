@@ -32,10 +32,10 @@ On boxai, `boxdesk-unlock` (Ahmed runs it from the phone's Tailscale SSH session
 
 1. **Package.** Merge, pull on boxdesk, `boxdesk apply pkgs` (sudo window). It installs `tinyssh` and these files, takes a snapshot, and rebuilds the UKI once. Without boot keys the hook adds nothing yet.
 2. **Enrolment** (phase 1), at the desk: `boxdesk unlock-enrol` in a terminal, in a sudo window. Ahmed types the passphrase once. It writes `/etc/cryptsetup-keys.d/boxdesk-enrol.key` (0400) and records the slot in `/etc/boxdesk-unlock/enrolled`.
-3. **Boot keys** (phase 2):
-   - On boxai: `boxdesk-unlock key`. Put the line in homelab `boxdesk/private.env` as `UNLOCK_KEY_BOXAI`.
-   - In Termux on the phone: `pkg install openssh`, then `ssh-keygen -t ed25519 -f ~/.ssh/boxdesk-boot`. Put `~/.ssh/boxdesk-boot.pub` in as `UNLOCK_KEY_PHONE`. A value of `#` stands for a key not made yet.
-   - On boxdesk: `boxdesk plan unlock`, then `boxdesk apply unlock` (sudo window).
+3. **Boot keys** (phase 2). Public keys, so they go in `authorized_keys.tmpl` as they are, like `hosts/boxai/ssh/authorized_keys.tmpl`:
+   - On boxai: `boxdesk-unlock key` prints boxai's key.
+   - In Termux on the phone: `pkg install openssh`, then `ssh-keygen -t ed25519 -f ~/.ssh/boxdesk-boot`. Its key is `~/.ssh/boxdesk-boot.pub`.
+   - Commit both lines in `authorized_keys.tmpl`. On boxdesk: pull, `boxdesk plan unlock`, then `boxdesk apply unlock` (sudo window).
    - On boxai: `boxai apply private` (adds `Host boxdesk-boot` to `~/.ssh/config`), then `boxdesk-unlock trust`.
 4. **Termux at home.** Add this to `~/.ssh/config`, with boxdesk's address from homelab `boxai/private.env`. Then add the line `boxdesk-unlock trust` wrote on boxai (`~/.ssh/known_hosts.boxdesk-boot`) to Termux's `~/.ssh/known_hosts.boxdesk-boot`.
 
@@ -68,7 +68,7 @@ On boxai, `boxdesk-unlock` (Ahmed runs it from the phone's Tailscale SSH session
 | `initcpio-install`, `initcpio-hook` | `/usr/lib/initcpio/{install,hooks}/boxdesk-unlock-ssh` | The boot SSH server: tinysshd through busybox tcpsvd, on the address and MAC recorded at build |
 | `boot-unlock` | `/usr/lib/boxdesk-unlock/`, and in the image | What every boot login runs (`tinysshd -e`) |
 | `zz-boxdesk-unlock.conf` | `/etc/mkinitcpio.conf.d/` | Puts `boxdesk-unlock-ssh` right before `encrypt` in Omarchy's HOOKS line |
-| `authorized_keys.tmpl` | `/etc/boxdesk-unlock/authorized_keys` | The boot keys, rendered by `apply unlock` |
+| `authorized_keys.tmpl` | `/etc/boxdesk-unlock/authorized_keys` | The boot keys (public keys, as they are), installed by `apply unlock` |
 | `boxdesk-unlock` | (run from the repo by `boxdesk`) | The commands above |
 | `install.sh` | | Called by the `shanab-boxdesk` PKGBUILD |
 | `../../boxai/bin/boxdesk-unlock` | `~/.local/bin` on boxai (`nix/boxai/unlock.nix`) | boxai's side |
@@ -88,4 +88,4 @@ Fakes stand in for cryptsetup, systemctl, sudo, snapper, Omarchy's commands and 
 
 - **One-time unlock:** `boxdesk unlock-cancel`.
 - **Enrolment:** `sudo cryptsetup luksKillSlot /dev/sda2 <KEY_SLOT from /etc/boxdesk-unlock/enrolled>`, then delete the key file and `enrolled`.
-- **Boot SSH server:** empty `authorized_keys`, then `boxdesk apply unlock`. Or drop these files from the PKGBUILD and `boxdesk apply pkgs`.
+- **Boot SSH server:** remove the keys from `authorized_keys.tmpl`, then `boxdesk apply unlock`. Or drop these files from the PKGBUILD and `boxdesk apply pkgs`.

@@ -1,6 +1,7 @@
 # boxdesk's boot SSH server: the keys that may answer the disk passphrase prompt, and
-# nothing else (tinysshd -e, no forwarding). ed25519 only. `boxdesk apply unlock` renders
-# this to /etc/boxdesk-unlock/authorized_keys; the values are in homelab boxdesk/private.env.
-# A value of "#" (a comment) stands for a key not made yet.
-{{UNLOCK_KEY_BOXAI}}
-{{UNLOCK_KEY_PHONE}}
+# nothing else (tinysshd -e, no forwarding). ed25519 only, one per line, written here as they
+# are: public keys, as in hosts/boxai/ssh/authorized_keys.tmpl. `boxdesk apply unlock`
+# renders this to /etc/boxdesk-unlock/authorized_keys and rebuilds the UKI.
+#
+# boxai's unlock key (`boxdesk-unlock key` on boxai), then the phone's (Termux,
+# ~/.ssh/boxdesk-boot.pub). None yet: the image gets no boot SSH server.

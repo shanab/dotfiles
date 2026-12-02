@@ -655,7 +655,14 @@ class Apply(UnitTest):
         subprocess.run(["ssh-keygen", "-q", "-t", "ed25519", "-N", "", "-C", "boxai", "-f", str(keydir / "k")], check=True)
         self.key = (keydir / "k.pub").read_text().strip()
         private = self.sb.dir / "private.env"
-        private.write_text(f"UNLOCK_KEY_BOXAI={self.key}\nUNLOCK_KEY_PHONE=#\n")
+        private.write_text("BOXAI_IP=192.0.2.13\n")
+        # A copy of the repo's parts apply reads, with a key in the template.
+        repo = self.sb.dir / "repo"
+        (repo / "linux/bin").mkdir(parents=True)
+        shutil.copy(REPO / "linux/bin/render-private", repo / "linux/bin/render-private")
+        (repo / "hosts/boxdesk/unlock").mkdir(parents=True)
+        self.template = repo / "hosts/boxdesk/unlock/authorized_keys.tmpl"
+        self.template.write_text(f"# test\n{self.key} boxai\n")
         lib = self.sb.dir / "lib"
         lib.mkdir()
         shutil.copy(HERE / "boot-unlock", lib / "boot-unlock")
@@ -665,7 +672,7 @@ class Apply(UnitTest):
         d = self.sb.dir / "mkinitcpio.conf.d"
         d.mkdir()
         (self.sb.dir / "mkinitcpio.conf").write_text("HOOKS=(base udev block boxdesk-unlock-ssh encrypt)\n")
-        self.sb.env.update({"BOXDESK_PRIVATE": str(private), "BOXDESK_UNLOCK_LIB": str(lib),
+        self.sb.env.update({"BOXDESK_PRIVATE": str(private), "BOXDESK_UNLOCK_LIB": str(lib), "BOXDESK_REPO": str(repo),
                             "BOXDESK_UNLOCK_INITCPIO": str(initcpio),
                             "BOXDESK_UNLOCK_MKINITCPIO_CONF": str(self.sb.dir / "mkinitcpio.conf"),
                             "BOXDESK_UNLOCK_MKINITCPIO_D": str(d)})
@@ -677,7 +684,7 @@ class Apply(UnitTest):
         r = self.apply()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
         self.assertIn("snapshot 6 is in the Limine menu", r.stdout)
-        self.assertEqual((self.sb.etc / "authorized_keys").read_text().splitlines()[-2:], [self.key, "#"])
+        self.assertEqual((self.sb.etc / "authorized_keys").read_text().splitlines(), ["# test", f"{self.key} boxai"])
         self.assertEqual((self.sb.etc / "authorized_keys").stat().st_mode & 0o777, 0o644)
         self.assertTrue((self.sb.etc / "tinyssh/ed25519.pk").exists())
         self.assertTrue((self.sb.etc / "host_key.pub").read_text().startswith("ssh-ed25519 "))
@@ -701,7 +708,7 @@ class Apply(UnitTest):
     def test_should_refuse_a_key_that_is_not_ed25519(self):
         subprocess.run(["ssh-keygen", "-q", "-t", "ecdsa", "-N", "", "-f", str(self.sb.dir / "keys/e")], check=True)
         ecdsa = (self.sb.dir / "keys/e.pub").read_text().strip()
-        (self.sb.dir / "private.env").write_text(f"UNLOCK_KEY_BOXAI={self.key}\nUNLOCK_KEY_PHONE={ecdsa}\n")
+        self.template.write_text(f"{self.key} boxai\n{ecdsa} phone\n")
         r = self.apply()
         self.assertEqual(r.returncode, 1)
         self.assertIn("only ed25519", r.stderr)

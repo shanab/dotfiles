@@ -6,8 +6,8 @@
 #   boxdesk-unlock         connect to boxdesk's boot prompt; type the disk passphrase there
 #   boxdesk-unlock trust   pin the boot prompt's host key, copied from boxdesk over the normal
 #                          SSH connection (once, while boxdesk is up, and after a new host key)
-#   boxdesk-unlock key     print boxai's unlock key, made the first time, for homelab
-#                          boxdesk/private.env (UNLOCK_KEY_BOXAI)
+#   boxdesk-unlock key     print boxai's unlock key, made the first time, for dotfiles
+#                          hosts/boxdesk/unlock/authorized_keys.tmpl
 #
 # The key reaches only the boot prompt, and the passphrase only passes through: nothing on
 # boxai stores it. ~/.ssh/config has Host boxdesk-boot (hosts/boxai/ssh/config.tmpl).
