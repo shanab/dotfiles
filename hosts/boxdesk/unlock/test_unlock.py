@@ -347,6 +347,13 @@ class BootUnlock(UnitTest):
     def test_should_open_disk_with_cmdline_options_and_end_the_waiting_prompt(self):
         client = subprocess.Popen([str(self.sb.bin / "plymouth"), "ask-for-password"], env=self.sb.env)
         self.addCleanup(lambda: client.poll() is None and client.kill())
+        # A cryptsetup still asking on the console (comm "cryptsetup", unlike the fake above).
+        console = self.sb.dir / "console" / "cryptsetup"
+        console.parent.mkdir()
+        console.write_text("#!/bin/sh\nwhile :; do sleep 1; done\n")
+        console.chmod(0o755)
+        asking = subprocess.Popen([str(console)])
+        self.addCleanup(lambda: asking.poll() is None and asking.kill())
         time.sleep(0.2)
         r = self.unlock()
         self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
@@ -355,6 +362,7 @@ class BootUnlock(UnitTest):
                                   "/dev/disk/by-partuuid/b897", "loop0"]])
         self.assertEqual(self.sb.events("passphrase"), [{"passphrase": "secret"}])
         self.assertEqual(client.wait(timeout=5), -signal.SIGTERM)
+        self.assertEqual(asking.wait(timeout=5), -signal.SIGTERM)
         self.assertIn("unlocked", r.stdout)
 
     def test_should_say_already_open_when_the_mapping_exists(self):

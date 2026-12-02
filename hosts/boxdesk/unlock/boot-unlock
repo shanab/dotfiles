@@ -68,9 +68,12 @@ say "disk passphrase for $name"
 # shellcheck disable=SC2086
 if cryptsetup open --type luks $args "$device" "$name"; then
   # The encrypt hook waits in `plymouth ask-for-password`: end that client (plymouthd keeps
-  # running). The hook then finds the disk open and carries on.
+  # running), and any cryptsetup still asking on the console for it (Omarchy's stand-in for
+  # Plymouth falls back to that). The hook then finds the disk open and carries on.
   for dir in "$proc"/[0-9]*; do
-    [ "$(cat "$dir/comm" 2>/dev/null)" = plymouth ] && kill "${dir##*/}" 2>/dev/null
+    case $(cat "$dir/comm" 2>/dev/null) in
+      plymouth | cryptsetup) kill "${dir##*/}" 2>/dev/null ;;
+    esac
   done
   say "unlocked; boxdesk is booting"
   exit 0
