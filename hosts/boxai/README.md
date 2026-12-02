@@ -29,6 +29,7 @@ This repo is public, and boxai's policy and `CLAUDE.md` name home addresses. Tem
 | `bin/boxai` | The agent interface: `status`, `plan`, `apply`, `rollback` |
 | `bin/boxai-agents-start` | Run by `boxai-agents.service` at boot: herdr-core, then the `rc` terminal and `discord-session start`. Safe to rerun |
 | `bin/boxai-herdr-server` | Run by `herdr-server.service` (`../../nix/boxai/herdr.nix`): the herdr server boxdesk's herdr opens as the machine boxai. Restarting it ends its panes |
+| `bin/finance-agent` | Starts Ahmed's finance agent: Claude Code in `~/src/finance-tracker`, resuming its last conversation (`--new` for a fresh one), in permission mode `default`. Its instructions and permissions are in that private repo (`CLAUDE.md`, `.claude/`). Linked by `../../nix/boxai/finance.nix` |
 | `bin/hey-login` | HEY sign-in without a browser on boxai |
 | `bin/boxai-backup` | The daily encrypted off-site backup, run by `boxai-backup.timer` at 07:30 (`../../nix/boxai/backup.nix`): restic to the Hetzner Storage Box (`Host storagebox`), with a checked copy of finance-tracker's database; on Sundays retention and `restic check`. Password in `~/.config/agent-secrets/restic.env`. Tests: `bin/test_boxai_backup.py` |
 | `backup/includes.txt`, `backup/excludes.txt` | What the backup takes (under `$HOME`) and leaves out |

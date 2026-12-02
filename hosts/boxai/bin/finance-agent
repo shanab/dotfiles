@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# finance-agent: Ahmed's finance agent, a Claude Code session in ~/src/finance-tracker on boxai.
+#
+#   finance-agent          resume its last conversation, or start the first one
+#   finance-agent --new    start a new conversation
+#
+# Its instructions and permissions live in the private finance-tracker repo (CLAUDE.md,
+# .claude/): read-only by default, every write asks. Open it from boxdesk's herdr (machine
+# boxai) or the phone's Herdr app. Homelab docs/private-repos-backup-spec.md, section 4.5.
+set -euo pipefail
+
+REPO=${FINANCE_REPO:-$HOME/src/finance-tracker}
+[[ -f $REPO/CLAUDE.md && -f $REPO/.claude/settings.json ]] ||
+  { echo "finance-agent: no CLAUDE.md or .claude/settings.json in $REPO" >&2; exit 1; }
+# shellcheck source=/dev/null
+[[ -r $HOME/.config/shell/env.sh ]] && . "$HOME/.config/shell/env.sh"
+cd "$REPO"
+
+# The project's settings already ask before writes; the flag keeps that even if a user-level
+# setting picks another mode.
+args=(--permission-mode default)
+case "${1:-}" in
+  "")
+    # Claude Code keeps a folder's conversations in ~/.claude/projects/<path, / as ->.
+    if compgen -G "$HOME/.claude/projects/${REPO//\//-}/*.jsonl" >/dev/null; then
+      args+=(--continue)
+    fi
+    ;;
+  --new) ;;
+  *) sed -n '2,9p' "$0" >&2; exit 2 ;;
+esac
+exec claude "${args[@]}"

@@ -6,6 +6,7 @@
 
 let
   repo = "${config.home.homeDirectory}/src/finance-tracker";
+  dotfiles = "${config.home.homeDirectory}/src/dotfiles";
   # Turned on when the move from the work laptop is done (spec 4.4, steps 4 and 5).
   syncTimer = true;
   dashboard = true;
@@ -33,6 +34,10 @@ let
   } // lib.optionalAttrs dashboard { Install.WantedBy = [ "default.target" ]; };
 in
 {
+  # The finance agent: Claude Code in the repo, with the repo's CLAUDE.md and .claude/ (spec 4.5).
+  home.file.".local/bin/finance-agent".source =
+    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxai/bin/finance-agent";
+
   systemd.user.services.finance-sync = {
     Unit = {
       Description = "finance-tracker: bank sync through Enable Banking";
