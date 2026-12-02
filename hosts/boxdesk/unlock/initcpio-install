@@ -4,13 +4,15 @@
 # Homelab docs/boxdesk-unlock-spec.md, section 3.2.
 #
 # Without what it needs (keys, the tinyssh host key, a static address) it warns and adds
-# nothing, so an image always builds. BOXDESK_UNLOCK_{ETC,SYSFS,LIB} are for tests.
+# nothing, so an image always builds. BOXDESK_UNLOCK_{ETC,SYSFS,LIB,TINYSSHD} are for tests
+# (mkinitcpio sets its own PATH).
 
 build() {
   local etc=${BOXDESK_UNLOCK_ETC:-/etc/boxdesk-unlock} sysfs=${BOXDESK_UNLOCK_SYSFS:-/sys}
   local keys hostkeys=$etc/tinyssh iface gateway address mac
   local unlock=/usr/lib/boxdesk-unlock/boot-unlock
   local unlock_src=${BOXDESK_UNLOCK_LIB:-/usr/lib/boxdesk-unlock}/boot-unlock
+  local tinysshd=${BOXDESK_UNLOCK_TINYSSHD:-tinysshd}
 
   keys=$(grep -E '^ssh-ed25519 [A-Za-z0-9+/=]+( .*)?$' "$etc/authorized_keys" 2>/dev/null) || true
   if [[ -z $keys ]]; then
@@ -21,8 +23,8 @@ build() {
     warning "boxdesk-unlock-ssh: no host key in $hostkeys (boxdesk apply unlock makes it); no boot SSH server in this image"
     return 0
   fi
-  if ! command -v tinysshd >/dev/null || [[ ! -x $unlock_src ]]; then
-    warning "boxdesk-unlock-ssh: tinysshd or $unlock is missing; no boot SSH server in this image"
+  if ! command -v "$tinysshd" >/dev/null || [[ ! -x $unlock_src ]]; then
+    warning "boxdesk-unlock-ssh: tinysshd or $unlock_src is missing; no boot SSH server in this image"
     return 0
   fi
 
@@ -50,11 +52,11 @@ build() {
   if [[ -e $sysfs/class/net/$iface/device/driver/module ]]; then
     add_module "$(basename "$(readlink -f "$sysfs/class/net/$iface/device/driver/module")")"
   fi
-  add_binary tinysshd
+  add_binary "$tinysshd" /usr/bin/tinysshd
   add_binary cryptsetup
   add_file "$unlock_src" "$unlock" 755
-  add_file "$hostkeys/ed25519.pk" "$hostkeys/ed25519.pk" 644
-  add_file "$hostkeys/.ed25519.sk" "$hostkeys/.ed25519.sk" 600
+  add_file "$hostkeys/ed25519.pk" /etc/boxdesk-unlock/tinyssh/ed25519.pk 644
+  add_file "$hostkeys/.ed25519.sk" /etc/boxdesk-unlock/tinyssh/.ed25519.sk 600
   add_dir /root 700
   add_dir /root/.ssh 700
   printf '%s\n' "$keys" | add_file - /root/.ssh/authorized_keys 600

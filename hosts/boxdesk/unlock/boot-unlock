@@ -67,6 +67,9 @@ say "disk passphrase for $name"
 # $args holds only the flags built above; word splitting is meant.
 # shellcheck disable=SC2086
 if cryptsetup open --type luks $args "$device" "$name"; then
+  # Say so first: once the prompt ends, the boot carries on and its cleanup ends this session.
+  say "unlocked; boxdesk is booting"
+  sleep 1
   # The encrypt hook waits in `plymouth ask-for-password`: end that client (plymouthd keeps
   # running), and any cryptsetup still asking on the console for it (Omarchy's stand-in for
   # Plymouth falls back to that). The hook then finds the disk open and carries on.
@@ -75,7 +78,6 @@ if cryptsetup open --type luks $args "$device" "$name"; then
       plymouth | cryptsetup) kill "${dir##*/}" 2>/dev/null ;;
     esac
   done
-  say "unlocked; boxdesk is booting"
   exit 0
 fi
 if [ -b "$mapper/$name" ]; then

@@ -433,14 +433,14 @@ class InstallHook(UnitTest):
 
     def test_should_add_server_keys_address_and_runscript(self):
         calls = self.build()
-        self.assertIn("add_binary tinysshd", calls)
+        self.assertIn("add_binary tinysshd /usr/bin/tinysshd", calls)
         self.assertIn(f"add_file - /root/.ssh/authorized_keys 600: {self.KEY}\n", calls)
         self.assertNotIn("ssh-rsa", calls)
         self.assertIn("add_file - /etc/boxdesk-unlock/net 644: IFACE_MAC=bc:24:11:aa:bb:cc\nADDRESS=192.0.2.14/24\nGATEWAY=192.0.2.1", calls)
         self.assertIn("add_file - /etc/passwd 644: root:x:0:0:root:/root:/usr/lib/boxdesk-unlock/boot-unlock", calls)
         self.assertIn("add_module virtio_net", calls)
-        self.assertIn(f"add_file {self.sb.etc}/tinyssh/.ed25519.sk {self.sb.etc}/tinyssh/.ed25519.sk 600", calls)
-        self.assertIn(f"add_file {self.sb.etc}/tinyssh/ed25519.pk {self.sb.etc}/tinyssh/ed25519.pk 644", calls)
+        self.assertIn(f"add_file {self.sb.etc}/tinyssh/.ed25519.sk /etc/boxdesk-unlock/tinyssh/.ed25519.sk 600", calls)
+        self.assertIn(f"add_file {self.sb.etc}/tinyssh/ed25519.pk /etc/boxdesk-unlock/tinyssh/ed25519.pk 644", calls)
         self.assertTrue(calls.rstrip().endswith("add_runscript"))
         self.assertNotIn("warning", calls)
 
