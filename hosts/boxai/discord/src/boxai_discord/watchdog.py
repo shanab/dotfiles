@@ -12,7 +12,7 @@ from .herdr import has_label, is_live_claude
 class Observation:
     now: float
     term: dict  # hc get, {} when missing
-    plugin: bool  # the plugin's bun process runs under claude
+    plugin: bool | None  # the plugin's bun process runs under claude; None: /proc didn't say
     stopped: bool  # discord-session stop left its marker
 
 
@@ -20,6 +20,9 @@ class Observation:
 class Decision:
     action: str  # none, restart, give_up, not_back
     reason: str = ""
+
+
+PLUGIN_SEEN = {True: "running", False: "missing", None: "unknown"}
 
 
 @dataclass
@@ -30,6 +33,9 @@ class WatchState:
     restarts: list = field(default_factory=list)  # times of the watchdog's own restarts
     gave_up: bool = False
     pending_back: float | None = None  # time of a restart still waiting for SessionStart
+    # What the service itself last saw (doctor reads it: the service's sandbox can differ from a shell's)
+    plugin_seen: str = ""  # running, missing, unknown; empty until a live claude was checked
+    plugin_seen_at: float | None = None
 
     def to_json(self) -> dict:
         return dict(self.__dict__)
@@ -45,6 +51,8 @@ class WatchState:
 
 def check(obs: Observation, st: WatchState, label: str, timing) -> Decision:
     term = obs.term
+    if term and is_live_claude(term):
+        st.plugin_seen, st.plugin_seen_at = PLUGIN_SEEN[obs.plugin], obs.now
     if term and has_label(term, label):
         st.managed = True
     if obs.stopped or not st.managed or (term and not has_label(term, label)):
@@ -59,10 +67,14 @@ def check(obs: Observation, st: WatchState, label: str, timing) -> Decision:
 
     if not term or not is_live_claude(term):
         reason, after = "the session stopped", timing.restart_after_s
-    elif not obs.plugin:
+    elif obs.plugin is False:
         reason, after = "the Discord plugin stopped", timing.plugin_missing_after_s
     else:
+        # Healthy, or the plugin check can't tell (then don't act). A check that passes again re-arms the
+        # watchdog after a give-up, so one wrong verdict can't leave it disarmed until the next SessionStart.
         st.bad_since, st.bad_reason = None, ""
+        if obs.plugin is True:
+            st.gave_up = False
         return Decision("none")
 
     if st.bad_since is None or st.bad_reason != reason:

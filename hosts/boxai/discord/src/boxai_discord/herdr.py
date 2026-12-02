@@ -87,21 +87,32 @@ def _children() -> dict[int, list[int]]:
     return kids
 
 
-def plugin_running(claude_pid: int | None) -> bool:
-    """True when a `bun … server.ts` of the Discord plugin runs under the claude process."""
+def plugin_running(claude_pid: int | None) -> bool | None:
+    """True when a `bun … server.ts` of the Discord plugin runs under the claude process, False when none does,
+    None when /proc doesn't say: a sandbox (systemd's PrivateTmp, for one) can hide other processes' cwd.
+    "Can't tell" mustn't count as "no plugin", or the watchdog would restart a healthy session."""
     if not claude_pid:
         return False
     kids = _children()
     todo = list(kids.get(claude_pid, []))
+    unsure = False
     while todo:
         pid = todo.pop()
         todo.extend(kids.get(pid, []))
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as f:
                 argv = f.read().split(b"\0")
-            cwd = os.readlink(f"/proc/{pid}/cwd")
         except OSError:
+            continue  # gone
+        if not any(a.endswith(b"server.ts") for a in argv):
             continue
-        if any(a.endswith(b"server.ts") for a in argv) and "/discord" in cwd:
+        try:
+            cwd = os.readlink(f"/proc/{pid}/cwd")
+        except PermissionError:
+            unsure = True
+            continue
+        except OSError:
+            continue  # gone
+        if "/discord" in cwd:
             return True
-    return False
+    return None if unsure else False

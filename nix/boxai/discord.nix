@@ -53,7 +53,8 @@ in
         "PATH=%h/.local/bin:%h/.local/share/mise/shims:%h/.nix-profile/bin:/nix/var/nix/profiles/default/bin:/usr/local/bin:/usr/bin:/bin"
       ];
       NoNewPrivileges = true;
-      PrivateTmp = true;
+      # No PrivateTmp: its mount namespace hides /proc/<pid>/cwd of the session's processes, so the
+      # plugin check can't see the plugin (2026-12-02: three needless restarts of the live session).
       UMask = "0077";
     };
     Install.WantedBy = [ "default.target" ];

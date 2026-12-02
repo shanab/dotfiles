@@ -234,7 +234,7 @@ class Companion:
                 msg = (self.term.get("status") or {}).get("msg") or "a dialog"
                 await self.set_waiting(cut(redact(msg), 300), "herdr")
             old = [a for a in approvals if now - a.ts / 1000 >= self.cfg.timing.approval_relay_check_s]
-            if old and is_live_claude(self.term) and not self.plugin_check(self.term.get("pid")):
+            if old and is_live_claude(self.term) and self.plugin_check(self.term.get("pid")) is False:
                 a = old[0]
                 await self.set_waiting(f"an approval for {a.tool} `{a.input}`, and the Discord relay is down. "
                                        "Answer it in the terminal", "relay")
@@ -253,7 +253,7 @@ class Companion:
             return
         obs = watchdog.Observation(
             now=self.clock(), term=term,
-            plugin=is_live_claude(term) and self.plugin_check(term.get("pid")),
+            plugin=self.plugin_check(term.get("pid")) if is_live_claude(term) else False,
             stopped=os.path.exists(self.stopped_marker))
         async with self.lock:
             d = watchdog.check(obs, self.watch, self.cfg.launcher_label, self.cfg.timing)
@@ -299,8 +299,12 @@ class Companion:
                     f"{agent_state(term) or 'unknown'}")
             if not has_label(term, self.cfg.launcher_label):
                 line += " · not started by discord-session (the watchdog leaves it alone)"
-            if is_live_claude(term) and not self.plugin_check(term.get("pid")):
-                line += " · ⚠️ plugin not running"
+            if is_live_claude(term):
+                seen = self.plugin_check(term.get("pid"))
+                if seen is False:
+                    line += " · ⚠️ plugin not running"
+                elif seen is None:
+                    line += " · ⚠️ plugin: can't check (/proc unreadable)"
         out = ["**boxai Discord session**", line]
         t = self.tracker.turn
         if t:

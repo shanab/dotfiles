@@ -121,6 +121,27 @@ def test_plugin_running_should_find_server_ts_under_the_process(tmp_path):
     assert plugin_running(None) is False
 
 
+def test_plugin_running_should_say_cant_tell_when_cwd_unreadable(tmp_path, monkeypatch):
+    # What a sandbox does to /proc/<pid>/cwd (systemd's PrivateTmp, 2026-12-02)
+    from boxai_discord import herdr
+
+    p = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)", "server.ts"], cwd=tmp_path)
+    try:
+        for _ in range(100):
+            if p.pid in herdr._children().get(os.getpid(), []):
+                break
+            asyncio.run(asyncio.sleep(0.02))
+
+        def denied(path):
+            raise PermissionError(13, "Permission denied", path)
+
+        monkeypatch.setattr(herdr.os, "readlink", denied)
+        assert plugin_running(os.getpid()) is None
+    finally:
+        p.kill()
+        p.wait()
+
+
 # -- Discord sender
 
 
@@ -348,3 +369,26 @@ def test_module_should_be_runnable():
     r = subprocess.run([sys.executable, "-m", "boxai_discord.main", "--help"], capture_output=True, text=True,
                        env=dict(os.environ, PYTHONPATH=os.path.join(os.path.dirname(__file__), "..", "src")))
     assert r.returncode == 0 and "doctor" in r.stdout
+
+
+def write_watch(cfg, **watch):
+    os.makedirs(cfg.state, exist_ok=True)
+    with open(os.path.join(cfg.state, "state.json"), "w") as f:
+        json.dump({"watch": watch}, f)
+
+
+@pytest.mark.parametrize("watch, level, words", [
+    ({"plugin_seen": "running", "plugin_seen_at": 1000}, "ok", "sees the plugin"),
+    ({"plugin_seen": "unknown", "plugin_seen_at": 1000}, "FAIL", "can't check"),
+    ({"plugin_seen": "missing", "plugin_seen_at": 1000}, "FAIL", "will restart"),
+    ({"plugin_seen": "running", "plugin_seen_at": 100}, "warn", "910s ago"),
+    ({"plugin_seen": "running", "plugin_seen_at": 1000, "gave_up": True}, "FAIL", "gave up"),
+])
+def test_doctor_should_report_what_the_service_saw(cfg, watch, level, words):
+    write_watch(cfg, **watch)
+    lv, name, detail = doctor.service_view(cfg, live=True, now=1010)
+    assert (lv, name) == (level, "service's view") and words in detail
+
+
+def test_doctor_service_view_should_warn_without_state(cfg):
+    assert doctor.service_view(cfg, live=True, now=0)[0] == "warn"

@@ -23,6 +23,31 @@ def _api(token: str, path: str):
         return json.load(r)
 
 
+def service_view(cfg: Config, live: bool, now: float | None = None) -> tuple[str, str, str]:
+    """What the running service last saw of the plugin, and whether its watchdog gave up. The service runs in
+    systemd's sandbox, so its view can differ from this shell's (2026-12-02: PrivateTmp hid /proc/<pid>/cwd, and
+    the watchdog restarted a healthy session three times)."""
+    now = time.time() if now is None else now
+    try:
+        with open(os.path.join(cfg.state, "state.json")) as f:
+            watch = json.load(f).get("watch") or {}
+    except (OSError, ValueError, AttributeError):
+        return "warn", "service's view", f"no state in {cfg.state} yet"
+    seen, at = watch.get("plugin_seen") or "", watch.get("plugin_seen_at")
+    fresh = at is not None and now - at <= 3 * cfg.timing.watchdog_every_s + 15
+    if watch.get("gave_up"):
+        return "FAIL", "service's view", "the watchdog gave up restarting; /restart (or discord-session restart)"
+    if not live or not seen:
+        return "ok" if not live else "warn", "service's view", "no live session checked yet"
+    if not fresh:
+        return "warn", "service's view", f"last check {int(now - at)}s ago: is the service running and active?"
+    if seen == "running":
+        return "ok", "service's view", "the service sees the plugin"
+    if seen == "missing":
+        return "FAIL", "service's view", "the service sees no plugin: it will restart the session"
+    return "FAIL", "service's view", "the service can't check the plugin: /proc is hidden in its sandbox"
+
+
 def checks(cfg: Config) -> list[tuple[str, str, str]]:
     out: list[tuple[str, str, str]] = []
 
@@ -59,7 +84,11 @@ def checks(cfg: Config) -> list[tuple[str, str, str]]:
             "started by discord-session" if has_label(term, cfg.launcher_label)
             else "not started by discord-session: no hooks, and the watchdog leaves it alone")
         if live:
-            add("ok" if plugin_running(term.get("pid")) else "FAIL", "plugin process", "bun server.ts under claude")
+            seen = plugin_running(term.get("pid"))
+            add({True: "ok", False: "FAIL"}.get(seen, "warn"), "plugin process",
+                {True: "bun server.ts under claude", False: "no bun server.ts under claude"}.get(
+                    seen, "can't tell: /proc doesn't show the processes' working directories here"))
+        add(*service_view(cfg, live))
 
     # hooks
     settings = os.path.expanduser("~/.local/share/boxai-discord/claude-settings.json")

@@ -94,6 +94,32 @@ def test_manual_restart_should_clear_give_up():
     assert st.gave_up is False and st.pending_back == 100
 
 
+def test_should_not_act_when_plugin_check_cant_tell():
+    # 2026-12-02: systemd's PrivateTmp hid /proc/<pid>/cwd, and "can't tell" counted as "no plugin"
+    st = WatchState()
+    assert run_until(st, 0, 600, plugin=None) == []
+    assert st.plugin_seen == "unknown" and st.plugin_seen_at == 600
+
+
+def test_should_rearm_after_give_up_when_plugin_check_passes_again():
+    st = WatchState(managed=True, gave_up=True, restarts=[0.0, 75.0, 150.0])
+    check(obs(200, plugin=None), st, LABEL, T)
+    assert st.gave_up is True  # "can't tell" isn't a pass
+    check(obs(215), st, LABEL, T)
+    assert st.gave_up is False and st.plugin_seen == "running"
+    # Within the 30 minutes the backoff still holds: the next failure gives up again, once
+    out = run_until(st, 230, 400, plugin=False)
+    assert [a for _, a, _ in out] == ["give_up"]
+
+
+def test_should_record_what_it_saw_for_doctor():
+    st = WatchState()
+    check(obs(10, plugin=False), st, LABEL, T)
+    assert (st.plugin_seen, st.plugin_seen_at) == ("missing", 10)
+    check(obs(25, term=live_term(fg="zsh")), st, LABEL, T)  # no live claude: the last verdict stays
+    assert (st.plugin_seen, st.plugin_seen_at) == ("missing", 10)
+
+
 def test_state_should_round_trip():
     st = WatchState(managed=True, restarts=[1.0])
     assert WatchState.from_json(st.to_json()) == st
