@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # boxdesk-unlock: unlock boxdesk's disk from boxai while boxdesk waits for its passphrase at
-# boot (after a power cut or a crash). Ahmed runs it himself, from the phone's Tailscale SSH
-# session to boxai:
+# boot (after a power cut or a crash). Ahmed runs it himself, from the phone (the Herdr app,
+# a terminal on boxai):
 #
 #   boxdesk-unlock         connect to boxdesk's boot prompt; type the disk passphrase there
 #   boxdesk-unlock trust   pin the boot prompt's host key, copied from boxdesk over the normal

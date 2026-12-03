@@ -1,6 +1,6 @@
 # boxdesk: disk unlock without the desk
 
-boxdesk's disk is encrypted with LUKS, and every boot waits for its passphrase. These files let boxdesk boot by itself after a reboot we plan, and let Ahmed unlock it from his phone after one we didn't (a power cut, a crash). Design, security and tests: homelab `docs/boxdesk-unlock-spec.md`.
+boxdesk's disk is encrypted with LUKS, and every boot waits for its passphrase. These files let boxdesk boot by itself after a reboot we plan, and let Ahmed unlock it from his phone, through boxai, after one we didn't (a power cut, a crash). Design, security and tests: homelab `docs/boxdesk-unlock-spec.md`.
 
 | Part | How | Needs |
 |---|---|---|
@@ -20,7 +20,7 @@ On boxdesk, through the `boxdesk` tool (agents run them over SSH from boxai):
 | `boxdesk apply unlock` | Snapshot (checked in the Limine menu), install the boot keys, make the boot host key once, rebuild the UKI | A sudo window |
 | `boxdesk status` | The `unlock` part: armed or not, the disarm time, the enrolment, the boot SSH keys and HOOKS line, and errors | Nothing |
 
-On boxai, `boxdesk-unlock` (Ahmed runs it from the phone's Tailscale SSH session):
+On boxai, `boxdesk-unlock` (Ahmed runs it from the phone: the Herdr app, a terminal on boxai):
 
 | Command | Does |
 |---|---|
@@ -32,30 +32,15 @@ On boxai, `boxdesk-unlock` (Ahmed runs it from the phone's Tailscale SSH session
 
 1. **Package.** Merge, pull on boxdesk, `boxdesk apply pkgs` (sudo window). It installs `tinyssh` and these files, takes a snapshot, and rebuilds the UKI once. Without boot keys the hook adds nothing yet.
 2. **Enrolment** (phase 1), at the desk: `boxdesk unlock-enrol` in a terminal, in a sudo window. Ahmed types the passphrase once. It writes `/etc/cryptsetup-keys.d/boxdesk-enrol.key` (0400) and records the slot in `/etc/boxdesk-unlock/enrolled`.
-3. **Boot keys** (phase 2). Public keys, so they go in `authorized_keys.tmpl` as they are, like `hosts/boxai/ssh/authorized_keys.tmpl`:
-   - On boxai: `boxdesk-unlock key` prints boxai's key.
-   - In Termux on the phone: `pkg install openssh`, then `ssh-keygen -t ed25519 -f ~/.ssh/boxdesk-boot`. Its key is `~/.ssh/boxdesk-boot.pub`.
-   - Commit both lines in `authorized_keys.tmpl`. On boxdesk: pull, `boxdesk plan unlock`, then `boxdesk apply unlock` (sudo window).
+3. **Boot key** (phase 2). boxai's unlock key is the only one: the phone reaches the boot prompt through boxai (homelab spec, decision 2). It's a public key, so it goes in `authorized_keys.tmpl` as it is, like `hosts/boxai/ssh/authorized_keys.tmpl`:
+   - On boxai: `boxdesk-unlock key` prints it. Commit it in `authorized_keys.tmpl`.
+   - On boxdesk: pull, `boxdesk plan unlock`, then `boxdesk apply unlock` (sudo window).
    - On boxai: `boxai apply private` (adds `Host boxdesk-boot` to `~/.ssh/config`), then `boxdesk-unlock trust`.
-4. **Termux at home.** Add this to `~/.ssh/config`, with boxdesk's address from homelab `boxai/private.env`. Then add the line `boxdesk-unlock trust` wrote on boxai (`~/.ssh/known_hosts.boxdesk-boot`) to Termux's `~/.ssh/known_hosts.boxdesk-boot`.
-
-   ```
-   Host boxdesk-boot
-       HostName <boxdesk's address>
-       User root
-       IdentityFile ~/.ssh/boxdesk-boot
-       IdentitiesOnly yes
-       HostKeyAlias boxdesk-boot
-       UserKnownHostsFile ~/.ssh/known_hosts.boxdesk-boot
-       StrictHostKeyChecking yes
-       RequestTTY yes
-   ```
 
 ## Unlocking
 
 - **Planned:** `boxdesk unlock-once`, then reboot boxbox within 30 minutes. boxdesk reaches its desktop by itself.
-- **At home:** `ssh boxdesk-boot` in Termux. Paste the passphrase at `boxdesk boot: disk passphrase for root`.
-- **Away:** Tailscale SSH to boxai, then `boxdesk-unlock`.
+- **Unplanned, at home or away:** the Herdr app on the phone, a terminal on boxai, then `boxdesk-unlock`. Paste the passphrase at `boxdesk boot: disk passphrase for root`; it isn't echoed.
 - **"type the passphrase at the desk":** Plymouth isn't running, so the boot asks on the console, and a remote unlock can't end that prompt.
 
 ## Files

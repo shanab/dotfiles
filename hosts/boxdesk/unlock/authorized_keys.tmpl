@@ -3,6 +3,6 @@
 # are: public keys, as in hosts/boxai/ssh/authorized_keys.tmpl. `boxdesk apply unlock`
 # renders this to /etc/boxdesk-unlock/authorized_keys and rebuilds the UKI.
 #
-# boxai's unlock key (`boxdesk-unlock key` on boxai), then the phone's (Termux,
-# ~/.ssh/boxdesk-boot.pub). Without keys the image gets no boot SSH server.
+# boxai's unlock key only (`boxdesk-unlock key` on boxai): the phone reaches the prompt
+# through boxai. Without keys the image gets no boot SSH server.
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK6B/SeANwuk72Ub3m5Zs9Bx52m7mjRWUHmCTAPC84J+ boxdesk-boot-unlock@boxai

@@ -4,7 +4,7 @@
 # Works in /tmp/bx-unlock-qemu only: test.img, vmlinuz, host_key.pub, rootfs/ (the image's
 # tree), client and unlisted (throwaway keys). The guest's port 22 is forwarded to 127.0.0.1
 # only, and the guest has no other network (restrict=on). Needs sudo once, for the LUKS
-# mapping that fills the test disk. UNLOCK_TTY=1 unlocks through a terminal, as Termux does.
+# mapping that fills the test disk. UNLOCK_TTY=1 unlocks through a terminal, as boxdesk-unlock does.
 # Run inside: nix shell nixpkgs#qemu_kvm nixpkgs#btrfs-progs
 set -euo pipefail
 Q=/tmp/bx-unlock-qemu
@@ -87,7 +87,7 @@ echo "PASS: forwarding refused ($(tr '\n' ' ' <out.fwd | cut -c1-80))"
 grep -q 'not unlocked' out.wrong && echo "PASS: wrong passphrase: $(grep 'boxdesk boot' out.wrong | tail -1)"
 
 # The unlock itself
-if [[ -n ${UNLOCK_TTY:-} ]]; then   # as Termux and boxdesk-unlock do: a terminal, no echo
+if [[ -n ${UNLOCK_TTY:-} ]]; then   # as boxdesk-unlock does: a terminal, no echo
   { sleep 3; printf '%s\r' "$PASS"; sleep 5; } | "${SSH[@]}" -i client -tt root@127.0.0.1 >out.unlock 2>&1 || true
 else
   "${SSH[@]}" -i client -T root@127.0.0.1 <<<"$PASS" >out.unlock 2>&1 || true
