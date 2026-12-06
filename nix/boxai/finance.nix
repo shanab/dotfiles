@@ -38,9 +38,18 @@ in
   home.file.".local/bin/finance-agent".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxai/bin/finance-agent";
 
+  # The daily sync at 09:00 and its retries at 14:00 and 18:00 (homelab spec 4.1). Both
+  # are background runs (--background: no PSU headers, at most 3 requests per account,
+  # endpoint and day; banks allow 4 per 24 h). Revolut failed at 07:00 (06:00 UTC) on
+  # 4-6 Dec 2026 and worked later the same days, and Enable Banking advises retrying
+  # ASPSP_ERROR after 1-4 h and a rate limit after 6 h. The retry syncs only accounts
+  # whose latest attempt today failed, and exits 0 on bank errors: after 3 failed
+  # attempts in a row finance-tracker sends one notice itself, and one on recovery.
+  # A shared lock keeps the two from overlapping.
   systemd.user.services.finance-sync = {
     Unit = {
       Description = "finance-tracker: bank sync through Enable Banking";
+      # Exit 1 only when no account synced (or a crash).
       OnFailure = [ "boxai-notify@%n.service" ];
       # A switch must never cut a sync short.
       X-RestartIfChanged = false;
@@ -51,18 +60,42 @@ in
       Environment = [ "PATH=${path}" ];
       # After a boot, Persistent= runs a missed sync at once: give the network a minute first.
       ExecStartPre = "/usr/bin/timeout 60 /bin/sh -c 'until getent hosts api.enablebanking.com >/dev/null; do sleep 2; done'";
-      ExecStart = "${repo}/.venv/bin/finance-tracker bank sync";
-      TimeoutStartSec = 600;
+      ExecStart = "/usr/bin/flock -w 900 %t/finance-sync.lock ${repo}/.venv/bin/finance-tracker bank sync --background";
+      TimeoutStartSec = 1200;
       NoNewPrivileges = true;
     };
   };
 
   systemd.user.timers.finance-sync = {
-    Unit.Description = "finance-tracker: bank sync every day at 07:00";
+    Unit.Description = "finance-tracker: bank sync every day at 09:00";
     Timer = {
-      OnCalendar = "*-*-* 07:00";
+      OnCalendar = "*-*-* 09:00";
       Persistent = true;
     };
+  } // lib.optionalAttrs syncTimer { Install.WantedBy = [ "timers.target" ]; };
+
+  systemd.user.services.finance-sync-retry = {
+    Unit = {
+      Description = "finance-tracker: retry the accounts whose sync failed today";
+      # Bank errors exit 0 (finance-tracker notifies streaks); this fires on crashes.
+      OnFailure = [ "boxai-notify@%n.service" ];
+      X-RestartIfChanged = false;
+    };
+    Service = {
+      Type = "oneshot";
+      WorkingDirectory = repo;
+      Environment = [ "PATH=${path}" ];
+      ExecStart = "/usr/bin/flock -w 900 %t/finance-sync.lock ${repo}/.venv/bin/finance-tracker bank sync --background --retry-failed";
+      TimeoutStartSec = 1200;
+      NoNewPrivileges = true;
+    };
+  };
+
+  # Not Persistent: a retry missed while boxai was off is skipped, so a boot can't
+  # stack extra requests on top of the day's budget.
+  systemd.user.timers.finance-sync-retry = {
+    Unit.Description = "finance-tracker: retry failed accounts at 14:00 and 18:00";
+    Timer.OnCalendar = "*-*-* 14,18:00";
   } // lib.optionalAttrs syncTimer { Install.WantedBy = [ "timers.target" ]; };
 
   systemd.user.services.finance-api = server "finance-tracker: API on 127.0.0.1:8787" {
