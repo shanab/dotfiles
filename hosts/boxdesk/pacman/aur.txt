@@ -1,2 +1,1 @@
 # AUR packages on boxdesk, one per line with a reason. Installed with `yay -S --needed`.
-google-chrome  # default browser (Claude in Chrome); boxdesk apply browser adds Omarchy's policies, flags and default

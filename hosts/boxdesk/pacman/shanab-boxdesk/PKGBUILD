@@ -13,7 +13,7 @@
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=5
+pkgrel=6
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -27,6 +27,7 @@ depends=(
   ttf-jetbrains-mono # the Mac's terminal font (Omarchy ships only the Nerd Font variant)
   ssh-tpm-agent    # boxdesk's key for boxai lives in the vTPM (homelab docs/boxdesk-herdr-on-boxai-spec.md)
   tinyssh          # the boot SSH server for unlocking the disk (homelab docs/boxdesk-unlock-spec.md)
+  google-chrome    # default browser (Claude in Chrome), from the Omarchy repo; `boxdesk apply browser` adds Omarchy's policies, flags, the extension and the default
 )
 source=('shanab-boxdesk.sysusers')
 sha256sums=('fd0e54c5369e430ba8704d761642119bfe26cc850a6c814b0c077c4061328fc6')
