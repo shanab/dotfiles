@@ -2,12 +2,12 @@
 # boxdesk: the agent interface to this machine. See ../AGENTS.md.
 #
 #   boxdesk status [--json]
-#   boxdesk plan  home|pkgs|os|private|unlock
-#   boxdesk apply home|pkgs|os|private|unlock
+#   boxdesk plan  home|pkgs|os|private|unlock|browser
+#   boxdesk apply home|pkgs|os|private|unlock|browser
 #   boxdesk rollback home
 #   boxdesk unlock-once|unlock-cancel|unlock-enrol   (hosts/boxdesk/unlock/boxdesk-unlock)
 #
-# status and plan never change anything. apply pkgs|os|unlock need a sudo window
+# status and plan never change anything. apply pkgs|os|unlock|browser need a sudo window
 # (omarchy-sudo-passwordless) that Ahmed opens himself. private renders ~/.ssh/config from
 # hosts/boxdesk/ssh/config.tmpl with values from the homelab repo (boxdesk/private.env).
 set -euo pipefail
@@ -33,6 +33,13 @@ HM_PROFILE="$HOME/.local/state/nix/profiles/home-manager"
 PRIVATE="${BOXDESK_PRIVATE:-$HOME/src/homelab/boxdesk/private.env}"
 STATE="$HOME/.local/state/boxdesk"
 UNLOCK="$HOST/unlock/boxdesk-unlock"   # disk unlock without the desk (homelab docs/boxdesk-unlock-spec.md)
+# The default browser, as Omarchy names it (omarchy-default-browser). apply browser installs it
+# the way the Omarchy menu does (AUR package, policies, flags, theme), seeds the Claude
+# extension, and makes it the default.
+BROWSER_CHOICE=chrome
+BROWSER_POLICY_DIR=/etc/opt/chrome/policies/managed
+BROWSER_FLAGS="$HOME/.config/chrome-flags.conf"
+CLAUDE_EXTENSION=/usr/share/google-chrome/extensions/fcoeoabgfenejglbffodgkkbkcdhcgfn.json
 REBOOT_PKGS='^(linux|linux-omarchy|linux-firmware.*|hyprland|mesa|systemd|amd-ucode)$'
 
 die() { echo "boxdesk: $*" >&2; exit 1; }
@@ -180,7 +187,18 @@ plan() {
       done < <(private_files)
       ;;
     unlock) "$UNLOCK" plan ;;
-    *) die "plan home|pkgs|os|private|unlock" ;;
+    browser)
+      local current
+      current=$(omarchy-default-browser 2>/dev/null || echo none)
+      [[ -f $BROWSER_FLAGS && -f $BROWSER_POLICY_DIR/omarchy.json ]] \
+        && echo "  = $BROWSER_CHOICE installed with Omarchy's setup" \
+        || echo "  + install $BROWSER_CHOICE (omarchy-install-browser $BROWSER_CHOICE)"
+      [[ -f $CLAUDE_EXTENSION ]] && echo "  = Claude extension seeded" \
+        || echo "  + seed the Claude extension (omarchy-install-chromium-claude)"
+      [[ $current == "$BROWSER_CHOICE" ]] && echo "  = default browser is $current" \
+        || echo "  + default browser: $current -> $BROWSER_CHOICE"
+      ;;
+    *) die "plan home|pkgs|os|private|unlock|browser" ;;
   esac
 }
 
@@ -221,7 +239,16 @@ apply() {
       done < <(private_files)
       ;;
     unlock) "$UNLOCK" apply ;;
-    *) die "apply home|pkgs|os|private|unlock" ;;
+    browser)
+      need_sudo
+      if [[ ! -f $BROWSER_FLAGS || ! -f $BROWSER_POLICY_DIR/omarchy.json ]]; then
+        omarchy-install-browser "$BROWSER_CHOICE"
+      fi
+      [[ -f $CLAUDE_EXTENSION ]] || sudo -n omarchy-install-chromium-claude
+      [[ $(omarchy-default-browser 2>/dev/null) == "$BROWSER_CHOICE" ]] || omarchy-default-browser "$BROWSER_CHOICE"
+      echo "boxdesk: restart the browser to pick up the extension"
+      ;;
+    *) die "apply home|pkgs|os|private|unlock|browser" ;;
   esac
 }
 
