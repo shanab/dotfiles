@@ -1,0 +1,55 @@
+# Interactive zsh on boxdesk (Home Manager link to dotfiles omarchy/zshrc). Started by
+# ~/.bashrc (omarchy/bashrc), which stays the login shell so Omarchy's scripts, SSH commands
+# and agents keep running bash. Omarchy's zsh setup (the omarchy-zsh package), then what
+# Omarchy's bash has that it lacks, then the aliases and keys shared with boxai.
+
+[[ $- != *i* ]] && return
+
+# Prompt: the Mac's starship config (Omarchy's own is ~/.config/starship.toml)
+export STARSHIP_CONFIG=~/.config/starship/starship.toml
+
+# Before zoptions, which must load zsh-syntax-highlighting last
+[[ -r /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh ]] &&
+  source /usr/share/zsh/plugins/zsh-autosuggestions/zsh-autosuggestions.zsh
+
+# Options, history, completion, fzf widgets; then aliases, functions, mise, starship, zoxide, fzf
+source /usr/share/omarchy-zsh/shell/zoptions
+source /usr/share/omarchy-zsh/shell/all
+
+# Omarchy's bash (/usr/share/omarchy/default/bash) has these and omarchy-zsh doesn't yet.
+export EDITOR="omarchy-launch-editor --inline"
+export SUDO_EDITOR="$EDITOR"
+export BROWSER="omarchy-launch-browser"
+export MANPAGER="sh -c 'col -bx | bat -l man -p'"
+# Agent account dispatchers (claude, codex) go ahead of mise's tools, after every mise hook.
+_omarchy_agent_accounts_first() {
+  local dir="$HOME/.local/state/omarchy/agent-accounts/bin"
+  [[ -d $dir ]] && path=("$dir" ${path:#$dir})
+}
+autoload -Uz add-zsh-hook
+add-zsh-hook precmd _omarchy_agent_accounts_first
+add-zsh-hook chpwd _omarchy_agent_accounts_first
+_omarchy_agent_accounts_first
+# Herdr panes started outside the desktop session still reach Wayland
+if [[ ${HERDR_ENV:-} == 1 && -z ${WAYLAND_DISPLAY:-} ]]; then
+  _w=$(systemctl --user show-environment 2>/dev/null | sed -n 's/^WAYLAND_DISPLAY=//p')
+  [[ -n $_w && -S ${XDG_RUNTIME_DIR:-/run/user/$UID}/$_w ]] && export WAYLAND_DISPLAY=$_w
+  unset _w
+fi
+# Omarchy 4.6's agent aliases (cx is common.zsh's cd-and-list here)
+alias a='omarchy-agent --inline'
+alias c='opencode --auto'
+alias cy='codex --approve-for-me'
+alias ca='agy --dangerously-skip-permissions'
+alias h='herdr'
+alias mup='MISE_MINIMUM_RELEASE_AGE=0 mise up'
+# Herdr layouts (hdl, hds, hdlm, hsl), written for bash: ksh emulation sticks to the functions,
+# so arrays index as in bash. (rsyncing and ssh-reconnect use bash-only mapfile and argv; left out.)
+[[ -r /usr/share/omarchy/default/bash/fns/herdr ]] &&
+  emulate ksh -c 'source /usr/share/omarchy/default/bash/fns/herdr'
+
+# The aliases, functions and keys shared with boxai. This file is a link into the
+# dotfiles checkout; ../linux/zsh/common.zsh is there.
+source "${${(%):-%x}:A:h}/../linux/zsh/common.zsh"
+
+[[ -f ~/.zshrc.private ]] && source ~/.zshrc.private

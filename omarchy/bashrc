@@ -9,6 +9,15 @@
 # If not running interactively, don't do anything else (leave this above the rc source)
 [[ $- != *i* ]] && return
 
+# Interactive shells are zsh (omarchy/zshrc), started from here as omarchy-zsh does, so bash
+# stays the login shell for Omarchy's scripts, SSH commands and agents. Only a top-level
+# terminal shell is replaced: `bash` typed in zsh, `bash -c` and subshells stay bash.
+if command -v zsh &>/dev/null && [[ -r /usr/share/omarchy-zsh/shell/all ]]; then
+  if [[ $(ps --no-header --pid=$PPID --format=comm) != "zsh" && -z ${BASH_EXECUTION_STRING} && ${SHLVL} == 1 ]]; then
+    shopt -q login_shell && exec zsh --login || exec zsh
+  fi
+fi
+
 # All the default Omarchy aliases and functions
 # (don't mess with these directly, just overwrite them here!)
 source "$OMARCHY_PATH/default/bash/rc"

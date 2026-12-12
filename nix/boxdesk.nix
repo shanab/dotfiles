@@ -23,6 +23,8 @@ in
 
   # Dotfiles: writable links into the repo. Start from what Omarchy seeded at install.
   home.file.".bashrc".source = link "omarchy/bashrc";
+  # zsh, started by the bashrc; omarchy-zsh and zsh-autosuggestions come from the meta-package.
+  home.file.".zshrc".source = link "omarchy/zshrc";
   home.file.".XCompose".source = link "omarchy/XCompose";
   xdg.configFile = {
     "hypr/hyprland.lua".source = link "omarchy/hypr/hyprland.lua";
@@ -37,6 +39,8 @@ in
     "omarchy/extensions/omarchy-menu.jsonc".source = link "omarchy/omarchy/extensions/omarchy-menu.jsonc";
     "omarchy/hooks/post-update.d/50-boxdesk-status".source = link "omarchy/omarchy/hooks/post-update.d/50-boxdesk-status";
     "foot/foot.ini".source = link "omarchy/foot/foot.ini";
+    # The Mac's prompt (omarchy/zshrc sets STARSHIP_CONFIG); Omarchy's stays at ~/.config/starship.toml.
+    "starship/starship.toml".source = link "starship/starship.toml";
     "uwsm/env.d/20-nix".source = link "omarchy/uwsm/env.d/20-nix";
     # Agent tools (playwright-cli, chrome-devtools, markitdown, pandoc), from the dotfiles.
     "mise/config.toml".source = link "linux/mise/config.toml";
