@@ -139,7 +139,7 @@ status_json() {
     --argjson priv "$priv" --argjson boxai_key "$boxai_key" --argjson unlock "$unlock" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
-    --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
+    --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); installed=${installed#*:}; [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
     '{
       omarchy: {version: $version, channel: $channel, updates: $omarchy_updates, migrations_pending: $migrations},
       os_updates: {packages: $arch_updates, reboot_needed_for: $reboot_pkgs, reboot_marker: ($reboot_marker == "true")},
