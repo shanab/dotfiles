@@ -10,6 +10,8 @@ hey-cli = "latest" # HEY. Sign in with hey-login (hosts/boxai/bin)
 herdr = "latest" # server for boxdesk's herdr (../../nix/boxai/herdr.nix). Not herdr-core (hc)
 node = "lts"
 uv = "latest"
+# Browser automation for agents (a pacman package on boxdesk). Skill: playwright-cli.
+"npm:@playwright/cli" = "latest"
 
 [env]
 # Agents drive Home Manager's Chromium here (boxdesk: Omarchy's in /usr/bin).
