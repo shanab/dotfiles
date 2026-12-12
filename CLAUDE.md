@@ -42,4 +42,4 @@ brew services start sketchybar
 
 ## Stow Ignores
 
-Files excluded from symlinking (see `.stowrc`): Brewfile, Makefile, setup.sh, .stowrc, DS_Store, zsh/.zcompdump, atuin/*
+Files excluded from symlinking (see `.stowrc`): Brewfile, Makefile, setup.sh, .stowrc, DS_Store, zsh/.zcompdump

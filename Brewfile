@@ -15,7 +15,6 @@ brew "xh"
 brew "fish"
 brew "zsh"
 brew "starship"
-brew "atuin"
 brew "zoxide"
 brew "direnv"
 

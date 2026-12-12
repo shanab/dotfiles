@@ -29,7 +29,6 @@ in
     sqlite # finance-tracker's database
     poppler-utils # pdftotext, for the Discord butler's attachments
     # The shell from the Mac and the CDD (linux/zsh)
-    atuin
     zsh-autosuggestions
     # Headless browser for playwright-cli and chrome-devtools
     chromium
@@ -52,7 +51,6 @@ in
     "shell/env.sh".source = link "hosts/boxai/env.sh";
     "zsh/.zshrc".source = link "linux/zsh/zshrc";
     "starship/starship.toml".source = link "starship/starship.toml";
-    "atuin/config.toml".source = link "atuin/config.toml";
     "nvim".source = link "nvim";
     "git/config".source = link "hosts/boxai/gitconfig";
     # mise: boxai's own tools win; the agent tools are shared with boxdesk

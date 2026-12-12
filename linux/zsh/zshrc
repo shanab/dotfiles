@@ -73,7 +73,6 @@ fv() { nvim "$(find . -type f -not -path '*/.*' | fzf)"; }
 
 # Shell integrations
 eval "$(zoxide init zsh)"
-eval "$(atuin init zsh)"
 eval "$(direnv hook zsh)"
 
 # Machine-only settings that don't belong in a public repo

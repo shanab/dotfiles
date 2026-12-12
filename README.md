@@ -11,7 +11,7 @@ Stow on the Mac skips these (`.stowrc`).
 | `flake.nix`, `flake.lock` | Home Manager configurations `shanab@boxdesk` and `shanab@boxai` (nixpkgs 26.05) |
 | `nix/common.nix` | Both machines: the user, Nix housekeeping, CLI tools no other owner provides |
 | `nix/boxdesk.nix` | What boxdesk links and installs: Omarchy overrides, shared configs (herdr, Ghostty themes), `linux/` files, user services |
-| `nix/boxai.nix` | What boxai links and installs: the tools Omarchy gives boxdesk, zsh, the Mac's nvim, starship and atuin configs, the agents' service |
+| `nix/boxai.nix` | What boxai links and installs: the tools Omarchy gives boxdesk, zsh, the Mac's nvim and starship configs, the agents' service |
 | `nix/boxai/`, `nix/boxdesk/` | One module per feature, imported by the machine's file. `herdr.nix`: boxai's herdr server for boxdesk's herdr, and boxdesk's ssh-tpm-agent socket |
 | `hosts/boxai/` | The `boxai` tool, apt list, mise tools, shell files, templates for the private files ([README](hosts/boxai/README.md)) |
 | `omarchy/` | boxdesk's Omarchy overrides: Hyprland, the Omarchy bar and menu, uwsm, foot, bashrc |
@@ -72,7 +72,6 @@ brew services start sketchybar
 - **Multiplexers**: Tmux, Zellij
 - **Window Management**: Aerospace
 - **System**: SketchyBar
-- **History**: Atuin for shell history sync
 
 ## Usage
 
