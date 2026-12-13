@@ -1,0 +1,49 @@
+#!/usr/bin/env bash
+# Register the second brain's Claude Code hooks and permissions in ~/.claude/settings.json.
+# Safe to rerun: entries already there are left alone; nothing else in the file changes.
+# Run by ./setup on boxdesk (where the brain lives, nix/boxdesk/brain.nix); skipped elsewhere.
+#
+#   SessionStart          brain hook session-start   project brief + pending inbox/failed jobs
+#   SessionEnd, PreCompact brain hook capture        queue the transcript for the nightly distiller
+#   permissions.allow     brain remember/who/related/brief, and reading the vault, from any project
+set -euo pipefail
+
+settings="$HOME/.claude/settings.json"
+brain="$HOME/.local/bin/brain"
+
+if [[ ! -x $brain ]]; then
+  echo "brain-hooks: $brain not found (boxdesk only; build it in ~/src/ai/brain/.brain/cli); skipping"
+  exit 0
+fi
+
+mkdir -p "$(dirname "$settings")"
+[[ -f $settings ]] || echo '{}' >"$settings"
+jq empty "$settings" # refuse to touch a file that isn't valid JSON
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+jq --arg brain "$brain" '
+  def ensure_hook($event; $cmd):
+    if ([.hooks[$event][]?.hooks[]?.command] | index($cmd)) then .
+    else .hooks[$event] += [{"hooks": [{"type": "command", "command": $cmd, "timeout": 10}]}]
+    end;
+  def ensure_allow($rule):
+    if ((.permissions.allow // []) | index($rule)) then . else .permissions.allow += [$rule] end;
+
+  ensure_hook("SessionStart"; "\($brain) hook session-start")
+  | ensure_hook("SessionEnd"; "\($brain) hook capture")
+  | ensure_hook("PreCompact"; "\($brain) hook capture")
+  | ensure_allow("Bash(brain remember:*)")
+  | ensure_allow("Bash(brain who:*)")
+  | ensure_allow("Bash(brain related:*)")
+  | ensure_allow("Bash(brain brief:*)")
+  | ensure_allow("Read(~/src/ai/brain/**)")
+' "$settings" >"$tmp"
+
+if cmp -s "$tmp" "$settings"; then
+  echo "brain-hooks: already registered"
+else
+  cp "$settings" "$settings.bak-brain-hooks"
+  install -m 600 "$tmp" "$settings"
+  echo "brain-hooks: registered (previous file: $settings.bak-brain-hooks)"
+fi

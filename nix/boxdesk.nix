@@ -8,7 +8,7 @@ let
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
 in
 {
-  imports = [ ./boxdesk/herdr.nix ./boxdesk/finance.nix ];
+  imports = [ ./boxdesk/herdr.nix ./boxdesk/finance.nix ./boxdesk/brain.nix ];
 
   # The user, Nix housekeeping and shared CLI tools: common.nix.
 
@@ -20,10 +20,7 @@ in
   home.file.".local/bin/boxdesk".source = link "hosts/boxdesk/bin/boxdesk";
   # Obsidian CLI client (Arch's `obsidian <command>` doesn't reach the running app).
   home.file.".local/bin/obsidian-cli".source = link "linux/bin/obsidian-cli";
-  # The second brain's CLI (lint, Claude Code hooks, search): a Rust crate in the vault, ~/src/ai/brain/.brain/cli.
-  # The link follows the release build; `cargo build --release` there updates it. Toolchain: linux/mise/config.toml.
-  home.file.".local/bin/brain".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/src/ai/brain/.brain/cli/target/release/brain";
+  # The second brain (CLI, global Claude files, scheduled jobs): ./boxdesk/brain.nix.
 
   # Dotfiles: writable links into the repo. Start from what Omarchy seeded at install.
   home.file.".bashrc".source = link "omarchy/bashrc";

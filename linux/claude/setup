@@ -12,6 +12,7 @@
 #   chrome-devtools-cli  Lighthouse, traces, heap      ChromeDevTools/chrome-devtools-mcp
 #   herdr            skill + status hooks for herdr    herdr itself (skipped where herdr isn't installed)
 #   hey              HEY skill + hey@37signals plugin  hey setup claude (when hey is installed)
+#   brain            second-brain hooks + permissions  ./brain-hooks (where ~/.local/bin/brain exists)
 #
 # The tools themselves (playwright-cli, chrome-devtools, markitdown, pandoc) come from
 # ../mise/config.toml. Login (`claude`, then /login) is separate and done by hand.
@@ -70,6 +71,9 @@ if command -v hey >/dev/null; then
   say "HEY skill and plugin"
   hey setup claude --json >/dev/null && echo "connected"
 fi
+
+say "second brain hooks"
+"$(dirname "$0")/brain-hooks"
 
 say "done"
 claude plugin list 2>/dev/null | sed -n '1,40p'
