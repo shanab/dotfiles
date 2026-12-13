@@ -6,6 +6,9 @@
 #   document-skills  docx, pptx, xlsx, pdf             anthropics/skills
 #   example-skills   frontend-design, canvas-design, doc-coauthoring, internal-comms,
 #                    mcp-builder, skill-creator, webapp-testing (+ a few more)
+#   obsidian         obsidian-markdown, obsidian-bases, json-canvas, obsidian-cli,
+#                    obsidian-headless, defuddle, knap  obsidianmd/obsidian-skills
+#                    (Linux: the running app answers to ~/.local/bin/obsidian-cli, not `obsidian`)
 #   context7 MCP     current library docs              npx @upstash/context7-mcp (no account)
 #   drawio MCP       write .drawio diagrams            uvx drawio-mcp
 #   playwright-cli   browser automation skill          shipped with @playwright/cli
@@ -22,12 +25,14 @@ skills="$HOME/.claude/skills"
 mkdir -p "$skills"
 say() { printf '== %s\n' "$*"; }
 
-say "Anthropic skills marketplace"
-if ! claude plugin marketplace list 2>/dev/null | grep -q anthropic-agent-skills; then
-  claude plugin marketplace add anthropics/skills
-fi
+add_marketplace() { # name, then its GitHub repo
+  say "marketplace $1"
+  if claude plugin marketplace list 2>/dev/null | grep -q "$1"; then echo "already added"; else claude plugin marketplace add "$2"; fi
+}
+add_marketplace anthropic-agent-skills anthropics/skills
+add_marketplace obsidian-skills obsidianmd/obsidian-skills
 
-for plugin in document-skills@anthropic-agent-skills example-skills@anthropic-agent-skills; do
+for plugin in document-skills@anthropic-agent-skills example-skills@anthropic-agent-skills obsidian@obsidian-skills; do
   say "plugin ${plugin}"
   if claude plugin list 2>/dev/null | grep -q "${plugin%@*}"; then
     echo "already installed"
