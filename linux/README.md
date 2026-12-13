@@ -6,7 +6,7 @@ Home Manager (`../flake.nix`, `../nix/boxdesk.nix`, `../nix/boxai.nix`) links th
 
 | Path | What | Applied by |
 |---|---|---|
-| `mise/config.toml` | Agent tools: playwright-cli, chrome-devtools, markitdown, pandoc. Browsers use Omarchy's Chromium | Home Manager link to `~/.config/mise/config.toml`; `omarchy update` keeps them current |
+| `mise/config.toml` | Agent tools: playwright-cli, chrome-devtools, markitdown, pandoc; the Rust toolchain (rustup stable). Browsers use Omarchy's Chromium | Home Manager link to `~/.config/mise/config.toml`; `omarchy update` keeps them current |
 | `bin/obsidian-cli` | Obsidian CLI client. Arch's `obsidian <command>` doesn't reach the running app | Home Manager link to `~/.local/bin/obsidian-cli` |
 | `bin/render-private` | Fills `{{KEY}}` templates with private values from the homelab repo; refuses unknown keys, broken JSON and a broken `authorized_keys`. Tests: `bin/test_render_private.py` | Run by `boxai apply private` and `boxdesk apply private` |
 | `claude/setup` | Claude Code: Anthropic's document and example skills, context7 and draw.io MCP servers, playwright-cli, chrome-devtools-cli and herdr skills, herdr status hooks (where herdr is installed), the HEY skill and plugin | `boxai apply claude` on boxai; by hand on boxdesk; safe to rerun |

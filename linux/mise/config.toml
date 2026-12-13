@@ -13,6 +13,8 @@
 "pypi:markitdown" = { version = "latest", extras = "all", uvx_args = "--with lxml<6.2" }
 # Document conversion, used by the docx skill.
 pandoc = "latest"
+# Rust toolchain (rustup-managed: cargo, rustc, clippy, rustfmt) for the `brain` CLI in ~/src/ai/brain.
+rust = "stable"
 # Runtime for the npm tools above. Omarchy 4.6 stopped declaring it (its migration pinned 26.13.1 here).
 node = "lts"
 
