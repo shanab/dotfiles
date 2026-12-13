@@ -8,12 +8,17 @@
 # the groups shanab needs, which pacman's sysusers hook applies. Change it: edit the file,
 # update sha256sums (`makepkg -g`), bump pkgrel.
 #
+# It also installs obsidian-web-clipper.json as Chrome's external-extension file for the official
+# Obsidian Web Clipper (cnjifjpddelmedmihgijeibhnjfabmlf, publisher obsidian.md), the way Omarchy
+# seeds the Claude extension: Chrome installs it from the Web Store on its next start. It clips
+# articles into the second brain's inbox (~/src/ai/brain). Change it: update sha256sums, bump pkgrel.
+#
 # It also installs the disk unlock files from ../../unlock (its install.sh; homelab
 # docs/boxdesk-unlock-spec.md). Change one: bump pkgrel.
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=7
+pkgrel=8
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -31,10 +36,12 @@ depends=(
   zsh-autosuggestions # the Mac's and boxai's suggestions (keys in linux/zsh/common.zsh)
   google-chrome    # default browser (Claude in Chrome), from the Omarchy repo; `boxdesk apply browser` adds Omarchy's policies, flags, the extension and the default
 )
-source=('shanab-boxdesk.sysusers')
-sha256sums=('fd0e54c5369e430ba8704d761642119bfe26cc850a6c814b0c077c4061328fc6')
+source=('shanab-boxdesk.sysusers' 'obsidian-web-clipper.json')
+sha256sums=('fd0e54c5369e430ba8704d761642119bfe26cc850a6c814b0c077c4061328fc6'
+            'fc8549332744e880c4441936d890a6f98c459d686731f8ed3412cbcc011a47dc')
 
 package() {
   install -Dm644 shanab-boxdesk.sysusers "$pkgdir/usr/lib/sysusers.d/shanab-boxdesk.conf"
+  install -Dm644 obsidian-web-clipper.json "$pkgdir/usr/share/google-chrome/extensions/cnjifjpddelmedmihgijeibhnjfabmlf.json"
   "$startdir/../../unlock/install.sh" "$pkgdir"
 }
