@@ -69,7 +69,7 @@ in
   systemd.user.timers.brain-weekly = timer "weekly on Monday at 06:00" "Mon *-*-* 06:00";
   systemd.user.timers.brain-monthly = timer "monthly on the 1st at 07:00" "*-*-01 07:00";
   # Time to be agreed with Ahmed; change it here.
-  systemd.user.timers.brain-morning = timer "morning summary at 08:30" "*-*-* 08:30";
+  systemd.user.timers.brain-morning = timer "morning summary at 07:00, before school drop-off" "*-*-* 07:00";
 
   # %i is the failed unit (from OnFailure=brain-failed@%n.service): jobs report their own errors,
   # so this fires only on crashes and timeouts.
