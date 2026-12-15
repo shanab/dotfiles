@@ -77,8 +77,9 @@ agents_json() {
   jq -n --arg linger "$linger" --arg agents "$(systemctl --user is-active boxdesk-agents 2>/dev/null || true)" \
     --argjson services "$(printf '%s\n' "${enabled[@]}" | lines_json)" \
     --arg tailscale "$(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' || true)" \
+    --arg ts_ssh "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' || echo unknown)" \
     '{linger: ($linger == "yes"), boxdesk_agents: $agents, system_services: $services,
-      tailscale: (if $tailscale == "" then "not running" else $tailscale end)}'
+      tailscale: (if $tailscale == "" then "not running" else $tailscale end), tailscale_ssh: ($ts_ssh == "true")}'
 }
 
 # render TEMPLATE: print it with {{KEY}} replaced from $PRIVATE (and HOME); fail on unknown keys
@@ -245,6 +246,13 @@ apply() {
       done
       [[ $(loginctl show-user "$USER" -p Linger --value 2>/dev/null) == yes ]] \
         || { sudo -n loginctl enable-linger "$USER"; echo "linger: on"; }
+      # Tailscale SSH (the phone's way in). The login itself is Ahmed's, once: `sudo tailscale up`.
+      if [[ $(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty') == Running ]]; then
+        [[ $(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false') == true ]] \
+          || { sudo -n tailscale set --ssh; echo "tailscale: ssh on"; }
+      else
+        echo "boxdesk: Tailscale isn't logged in: Ahmed runs 'sudo tailscale up' once" >&2
+      fi
       ;;
     os)
       need_sudo
