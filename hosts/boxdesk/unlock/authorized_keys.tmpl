@@ -3,6 +3,8 @@
 # are: public keys, as in hosts/boxai/ssh/authorized_keys.tmpl. `boxdesk apply unlock`
 # renders this to /etc/boxdesk-unlock/authorized_keys and rebuilds the UKI.
 #
-# boxai's unlock key only (`boxdesk-unlock key` on boxai): the phone reaches the prompt
-# through boxai. Without keys the image gets no boot SSH server.
+# The relay keys: boxbox's (`unlock` account on the Proxmox host, homelab proxmox/host; the phone
+# reaches the prompt through boxbox, homelab docs/boxdesk-consolidation-spec.md section 14), and
+# boxai's until boxai retires. Without keys the image gets no boot SSH server.
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIK6B/SeANwuk72Ub3m5Zs9Bx52m7mjRWUHmCTAPC84J+ boxdesk-boot-unlock@boxai
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIEoabTDIzfimEU+xmODKpxDTCnbNG2HNuYQVEdSU+tTO boxdesk-boot-unlock@boxbox
