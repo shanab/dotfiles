@@ -1,0 +1,62 @@
+#!/usr/bin/env bash
+# Home Manager links it to ~/.local/bin/boxdesk-agents-start (dotfiles hosts/boxdesk/bin/);
+# boxdesk-agents.service (nix/boxdesk/agents.nix) runs it at boot, with linger on.
+# Starts herdr-core and the long-running Claude terminals on boxdesk: today `rc`, the Remote
+# Control server; the Discord butler joins when it moves from boxai (homelab
+# docs/boxdesk-consolidation-spec.md, phase 3).
+# Safe to run any time: a terminal that is already running claude is left alone.
+set -euo pipefail
+
+# PATH for the agents. A user unit gets systemd's bare PATH: add ~/.local/bin (hc, the box
+# scripts), Omarchy's agent-accounts wrapper for claude, mise's shims (gh, hey, node, uv),
+# Home Manager's profile and Nix.
+if [[ -r /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]]; then
+  set +u; . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh; set -u
+fi
+for dir in "$HOME/.nix-profile/bin" "$HOME/.local/share/mise/shims" \
+  "$HOME/.local/state/omarchy/agent-accounts/bin" "$HOME/.local/bin"; do
+  case ":$PATH:" in *":$dir:"*) ;; *) PATH="$dir:$PATH" ;; esac
+done
+export PATH
+
+# Wait up to 2 minutes for the network, since Claude needs api.anthropic.com
+for _ in $(seq 1 24); do
+  curl -sS -o /dev/null -m 5 https://api.anthropic.com/ 2>/dev/null && break
+  sleep 5
+done
+
+hc server start >/dev/null
+
+# The program in a terminal: empty when there is no terminal or it finished, "starting"
+# while it has no program yet.
+foreground() {
+  hc get "$1" --json 2>/dev/null | jq -r 'select(.state != "finished") | .foreground.name // "starting"' || true
+}
+
+# ensure <name> <cwd> <command...>: run the command in a named terminal unless that terminal
+# is already running it. After a reboot a kept terminal comes back as a plain shell, so it is
+# replaced. (Same logic as boxai-agents-start, including its 2026-12-02 settle fix.)
+ensure() {
+  local name="$1" cwd="$2"; shift 2
+  local fg i
+  fg=$(foreground "$name")
+  for ((i = 0; i < ${STARTING_WAIT_S:-20} * 2; i++)); do
+    [[ $fg == starting ]] || break
+    sleep 0.5
+    fg=$(foreground "$name")
+  done
+  case "$fg" in
+    "" | bash | zsh | sh | dash) ;;
+    *)
+      echo "$name: already running ($fg)"
+      return
+      ;;
+  esac
+  hc kill "$name" >/dev/null 2>&1 || true
+  hc rm "$name" >/dev/null 2>&1 || true
+  # Terminals get herdr-core's environment, not ours: pass PATH explicitly.
+  hc run --bg --keep --name "$name" --cwd "$cwd" env PATH="$PATH" "$@" >/dev/null
+  echo "$name: started"
+}
+
+ensure rc "$HOME/src" claude remote-control --name boxdesk --spawn same-dir

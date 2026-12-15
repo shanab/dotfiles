@@ -8,8 +8,10 @@
 #   boxdesk unlock-once|unlock-cancel|unlock-enrol   (hosts/boxdesk/unlock/boxdesk-unlock)
 #
 # status and plan never change anything. apply pkgs|os|unlock|browser need a sudo window
-# (omarchy-sudo-passwordless) that Ahmed opens himself. private renders ~/.ssh/config from
-# hosts/boxdesk/ssh/config.tmpl with values from the homelab repo (boxdesk/private.env).
+# (omarchy-sudo-passwordless) that Ahmed opens himself. private renders ~/.ssh/config and the
+# Claude policy (/etc/claude-code/managed-settings.d/50-boxdesk.json; root, so a sudo window
+# when it changes) from hosts/boxdesk/{ssh,claude}/*.tmpl with values from the homelab repo
+# (boxdesk/private.env).
 set -euo pipefail
 
 # Non-interactive SSH sessions don't load Omarchy's environment, and Omarchy's
@@ -54,11 +56,29 @@ declared_pkgs() { # meta-package depends + AUR list, names only
 
 pending_arch_updates() { have checkupdates && checkupdates 2>/dev/null | awk '{print $1}' || true; }
 
-# target|template|mode
+# target|template|mode|needs root
 private_files() {
   cat <<EOF
-$HOME/.ssh/config|$HOST/ssh/config.tmpl|600
+$HOME/.ssh/config|$HOST/ssh/config.tmpl|600|
+/etc/claude-code/managed-settings.d/50-boxdesk.json|$HOST/claude/managed-settings.json.tmpl|644|root
 EOF
+}
+
+# System services the always-on agents need (homelab docs/boxdesk-consolidation-spec.md):
+# tailscaled from the meta-package, and linger so boxdesk-agents.service starts at boot
+# without a login. `apply pkgs` switches them on; status reports them.
+SYSTEM_SERVICES=(tailscaled)
+agents_json() {
+  local linger svc enabled=()
+  linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown)
+  for svc in "${SYSTEM_SERVICES[@]}"; do
+    enabled+=("$svc=$(systemctl is-enabled "$svc" 2>/dev/null || true)")
+  done
+  jq -n --arg linger "$linger" --arg agents "$(systemctl --user is-active boxdesk-agents 2>/dev/null || true)" \
+    --argjson services "$(printf '%s\n' "${enabled[@]}" | lines_json)" \
+    --arg tailscale "$(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' || true)" \
+    '{linger: ($linger == "yes"), boxdesk_agents: $agents, system_services: $services,
+      tailscale: (if $tailscale == "" then "not running" else $tailscale end)}'
 }
 
 # render TEMPLATE: print it with {{KEY}} replaced from $PRIVATE (and HOME); fail on unknown keys
@@ -68,8 +88,8 @@ render() {
 }
 
 private_drift() { # targets whose installed content differs from the rendered template
-  local target tmpl mode
-  while IFS='|' read -r target tmpl mode; do
+  local target tmpl mode root
+  while IFS='|' read -r target tmpl mode root; do
     if ! cmp -s <(render "$tmpl" 2>/dev/null) "$target" 2>/dev/null; then echo "$target"; fi
   done < <(private_files)
   return 0
@@ -127,6 +147,8 @@ status_json() {
   priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
   boxai_key=$(boxai_key_json)
   unlock=$("$UNLOCK" status --json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$unlock" || unlock=null
+  local agents
+  agents=$(agents_json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$agents" || agents=null
 
   jq -n \
     --arg version "$version" --arg channel "$channel" \
@@ -136,7 +158,7 @@ status_json() {
     --argjson dotfile_drift "$dotfile_drift" --argjson pkg_drift "$pkg_drift" --argjson dupes "$dupes" \
     --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
     --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
-    --argjson priv "$priv" --argjson boxai_key "$boxai_key" --argjson unlock "$unlock" \
+    --argjson priv "$priv" --argjson boxai_key "$boxai_key" --argjson unlock "$unlock" --argjson agents "$agents" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
     --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); installed=${installed#*:}; [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
@@ -150,6 +172,7 @@ status_json() {
               private_files_differ: $priv},
       boxai_key: $boxai_key,
       unlock: $unlock,
+      agents: $agents,
       failed_units: {system: $failed_sys, user: $failed_user},
       free_space_gib: $free_gib,
       sudo_window: $sudo_window
@@ -177,8 +200,8 @@ plan() {
       fi
       ;;
     private)
-      local target tmpl mode
-      while IFS='|' read -r target tmpl mode; do
+      local target tmpl mode root
+      while IFS='|' read -r target tmpl mode root; do
         if [[ -e $target ]]; then
           diff -u --label "$target" --label "rendered ${tmpl#"$REPO"/}" "$target" <(render "$tmpl") || true
         else
@@ -216,6 +239,12 @@ apply() {
       rm -rf "$build"
       mapfile -t aur < <(grep -v -E '^\s*(#|$)' "$AUR_LIST" | awk '{print $1}')
       if ((${#aur[@]})); then yay -S --needed --noconfirm "${aur[@]}"; fi
+      local svc
+      for svc in "${SYSTEM_SERVICES[@]}"; do
+        systemctl is-enabled --quiet "$svc" 2>/dev/null || { sudo -n systemctl enable --now "$svc"; echo "enabled: $svc"; }
+      done
+      [[ $(loginctl show-user "$USER" -p Linger --value 2>/dev/null) == yes ]] \
+        || { sudo -n loginctl enable-linger "$USER"; echo "linger: on"; }
       ;;
     os)
       need_sudo
@@ -224,16 +253,25 @@ apply() {
       [[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo "REBOOT NEEDED (means rebooting boxbox). Tell Ahmed." || true
       ;;
     private)
-      local target tmpl mode out stamp
+      local target tmpl mode root out stamp backup
       stamp=$(date +%Y%m%d-%H%M%S)
       mkdir -p "$STATE/backups"
-      while IFS='|' read -r target tmpl mode; do
+      while IFS='|' read -r target tmpl mode root; do
         out=$(mktemp)
         render "$tmpl" >"$out"
         if cmp -s "$out" "$target" 2>/dev/null; then rm -f "$out"; echo "unchanged: $target"; continue; fi
-        [[ -e $target ]] && install -m 600 "$target" "$STATE/backups/$(basename "$target").$stamp"
-        install -d -m 700 "$(dirname "$target")"
-        install -m "$mode" "$out" "$target"
+        backup="$STATE/backups/$(basename "$target").$stamp"
+        if [[ -n $root ]]; then
+          need_sudo
+          # shellcheck disable=SC2024 # the backup is ours to write; only the read needs root
+          if [[ -e $target ]]; then sudo -n cat "$target" >"$backup"; chmod 600 "$backup"; fi
+          sudo -n install -d -m 755 "$(dirname "$target")"
+          sudo -n install -m "$mode" -o root -g root "$out" "$target"
+        else
+          [[ -e $target ]] && install -m 600 "$target" "$backup"
+          install -d -m 700 "$(dirname "$target")"
+          install -m "$mode" "$out" "$target"
+        fi
         rm -f "$out"
         echo "installed: $target"
       done < <(private_files)
