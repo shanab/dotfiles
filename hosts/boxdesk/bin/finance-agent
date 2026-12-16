@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# finance-agent: Ahmed's finance agent, a Claude Code session in ~/src/finance-tracker on boxai.
+# finance-agent: Ahmed's finance agent, a Claude Code session in ~/src/finance-tracker on boxdesk.
 #
 #   finance-agent          resume its last conversation, or start the first one
 #   finance-agent --new    start a new conversation
 #
 # Its instructions and permissions live in the private finance-tracker repo (CLAUDE.md,
-# .claude/): read-only by default, every write asks. Open it from boxdesk's herdr (machine
-# boxai) or the phone's Herdr app. Homelab docs/private-repos-backup-spec.md, section 4.5.
+# .claude/): read-only by default, every write asks. Open it in a boxdesk terminal or from the
+# phone's Herdr app. Homelab docs/private-repos-backup-spec.md, section 4.5; moved from boxai in
+# docs/boxdesk-consolidation-spec.md, phase 3.
 set -euo pipefail
 
 REPO=${FINANCE_REPO:-$HOME/src/finance-tracker}

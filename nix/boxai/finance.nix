@@ -7,9 +7,10 @@
 let
   repo = "${config.home.homeDirectory}/src/finance-tracker";
   dotfiles = "${config.home.homeDirectory}/src/dotfiles";
-  # Turned on when the move from the work laptop is done (spec 4.4, steps 4 and 5).
-  syncTimer = true;
-  dashboard = true;
+  # Switched off 2026-12-16: finance moved to boxdesk (homelab docs/boxdesk-consolidation-spec.md,
+  # phase 3). Two syncs a day would spend the banks' request budget twice.
+  syncTimer = false;
+  dashboard = false;
   # boxai-notify for the app's notices; mise's node for next
   path = lib.concatStringsSep ":" [
     "%h/.local/bin"
@@ -36,7 +37,7 @@ in
 {
   # The finance agent: Claude Code in the repo, with the repo's CLAUDE.md and .claude/ (spec 4.5).
   home.file.".local/bin/finance-agent".source =
-    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxai/bin/finance-agent";
+    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxdesk/bin/finance-agent";
 
   # The daily sync at 09:00 and its retries at 14:00 and 18:00 (homelab spec 4.1). Both
   # are background runs (--background: no PSU headers, at most 3 requests per account,

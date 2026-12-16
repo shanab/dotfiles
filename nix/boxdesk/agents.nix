@@ -13,6 +13,19 @@ in
     ".local/bin/boxdesk-agents-start".source = link "hosts/boxdesk/bin/boxdesk-agents-start";
     # Claude Code: HEY reads and drafts run, sends ask (registered in the managed policy)
     ".claude/hooks/hey-guard.py".source = link "linux/claude/hooks/hey-guard.py";
+    # One Discord DM to Ahmed (finance notices, failed units); relays to boxai until the bot moves.
+    ".local/bin/boxdesk-notify".source = link "hosts/boxdesk/bin/boxdesk-notify";
+  };
+
+  # %i is the failed unit's name (from OnFailure=boxdesk-notify@%n.service).
+  systemd.user.services."boxdesk-notify@" = {
+    Unit.Description = "boxdesk: DM Ahmed that %i failed";
+    Service = {
+      Type = "oneshot";
+      ExecStart = "%h/.local/bin/boxdesk-notify --unit %i";
+      TimeoutStartSec = 90;
+      NoNewPrivileges = true;
+    };
   };
 
   # herdr-core and Claude Remote Control (`rc`); the Discord butler joins in phase 3.
