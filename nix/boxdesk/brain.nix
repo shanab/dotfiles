@@ -12,9 +12,9 @@ let
   vault = "${home}/src/ai/brain";
   link = path: config.lib.file.mkOutOfStoreSymlink "${vault}/${path}";
 
-  # Notifications: a Discord DM from boxai's bot (dotfiles hosts/boxai/bin/boxai-notify), over
-  # boxdesk's ssh key for boxai (ssh-tpm-agent; ~/.ssh/config names the agent socket).
-  notify = "ssh -o BatchMode=yes -o ConnectTimeout=20 boxai boxai-notify";
+  # Notifications: a Discord DM through boxdesk-notify (hosts/boxdesk/bin; relays to boxai's bot
+  # until the bot moves to boxdesk, quoting TITLE and MESSAGE for the remote shell).
+  notify = "${home}/.local/bin/boxdesk-notify";
 
   jobEnv = [
     "BRAIN_VAULT=${vault}"
