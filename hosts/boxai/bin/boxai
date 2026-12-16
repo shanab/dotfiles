@@ -96,7 +96,7 @@ unmanaged_local_bin() { # files in ~/.local/bin that neither Home Manager nor a 
 }
 
 hub_hooks() { # boxai's working copies whose post-commit isn't the link to the hub hook (nix/boxai/git.nix)
-  local repo hook="$HOME/src/dotfiles/hosts/boxai/git/post-commit"
+  local repo hook="$HOME/src/dotfiles/hosts/boxdesk/git/post-commit"
   for repo in homelab finance-tracker; do
     if [[ $(readlink "$HOME/src/$repo/.git/hooks/post-commit" 2>/dev/null) != "$hook" || ! -x $hook ]]; then
       echo "$HOME/src/$repo/.git/hooks/post-commit"
