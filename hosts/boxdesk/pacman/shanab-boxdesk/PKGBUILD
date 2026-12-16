@@ -18,7 +18,7 @@
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=10
+pkgrel=11
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -37,6 +37,7 @@ depends=(
   google-chrome    # default browser (Claude in Chrome), from the Omarchy repo; `boxdesk apply browser` adds Omarchy's policies, flags, the extension and the default
   tailscale        # the phone (Herdr app, SSH) reaches boxdesk as it reached boxai; `boxdesk apply pkgs` enables tailscaled (homelab docs/boxdesk-consolidation-spec.md)
   herdr-core       # hc: the always-on Claude terminals (boxdesk-agents.service, nix/boxdesk/agents.nix) and the Herdr app's runtime
+  bun              # runtime of the Claude Discord plugin (discord@claude-plugins-official) for the butler (nix/boxdesk/discord.nix)
   minecraft-launcher # Ahmed's; installed by hand before 2026-12-15, declared that day (Omarchy repo)
 )
 source=('shanab-boxdesk.sysusers' 'obsidian-web-clipper.json')

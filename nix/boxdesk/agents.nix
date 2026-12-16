@@ -13,7 +13,7 @@ in
     ".local/bin/boxdesk-agents-start".source = link "hosts/boxdesk/bin/boxdesk-agents-start";
     # Claude Code: HEY reads and drafts run, sends ask (registered in the managed policy)
     ".claude/hooks/hey-guard.py".source = link "linux/claude/hooks/hey-guard.py";
-    # One Discord DM to Ahmed (finance notices, failed units); relays to boxai until the bot moves.
+    # One Discord DM to Ahmed (finance and brain notices, failed units), from the Discord bot.
     ".local/bin/boxdesk-notify".source = link "hosts/boxdesk/bin/boxdesk-notify";
   };
 

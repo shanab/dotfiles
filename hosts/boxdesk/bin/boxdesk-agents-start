@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Home Manager links it to ~/.local/bin/boxdesk-agents-start (dotfiles hosts/boxdesk/bin/);
 # boxdesk-agents.service (nix/boxdesk/agents.nix) runs it at boot, with linger on.
-# Starts herdr-core and the long-running Claude terminals on boxdesk: today `rc`, the Remote
-# Control server; the Discord butler joins when it moves from boxai (homelab
+# Starts herdr-core and the long-running Claude terminals on boxdesk: `rc`, the Remote Control
+# server, and `discord`, the Discord butler (moved from boxai, homelab
 # docs/boxdesk-consolidation-spec.md, phase 3).
 # Safe to run any time: a terminal that is already running claude is left alone.
 set -euo pipefail
@@ -60,3 +60,6 @@ ensure() {
 }
 
 ensure rc "$HOME/src" claude remote-control --name boxdesk --spawn same-dir
+# Discord butler: DMs to the bot reach this session (bot token in ~/.claude/channels/discord/.env).
+# discord-session owns its command line and leaves a running session alone (hosts/boxdesk/discord/).
+discord-session start

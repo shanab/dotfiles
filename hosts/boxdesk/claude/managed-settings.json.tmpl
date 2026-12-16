@@ -107,6 +107,17 @@
           }
         ]
       }
+    ],
+    "UserPromptSubmit": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "{{HOME}}/.local/bin/boxdesk-discord-voice",
+            "timeout": 180
+          }
+        ]
+      }
     ]
   },
   "autoMode": {
@@ -143,7 +154,7 @@
       "Sensitive data locations & audiences: ~/src/finance-tracker and its data/ (bank transactions), ~/src/homelab (home network details), their hubs in ~/git/, and ~/src/ai/brain (his second brain: personal notes about him, his family and his work) are shown only to Ahmed. Answering his own questions from them is fine, in the terminal, his Claude app sessions or his Discord DM with the bot. Excerpts or summaries for anyone else are not. His mail, calendar and Drive through the claude.ai connectors are personal data in the same way.",
       "Sensitive remote targets: boxbox (the Proxmox host) and the VMs on it other than boxdesk itself, which is this machine: boxarr, homeassistant (it controls the house), boxai and Win11. Read-only SSH to them is covered by an allow rule; changes are not.",
       "Protected IaC scopes: everything under ~/src/homelab/terraform (OpenTofu for the Proxmox VMs). Show the plan; apply or destroy only when Ahmed asks for that change.",
-      "Ahmed's own channels: messages the Discord plugin sends reach only Ahmed (his DM with bot boxai#3660 and his private server `boxai`, where he is the only member), so a reply there is like showing him the terminal and doesn't cross the trust boundary. The same holds for Remote Control sessions in his Claude app and the Herdr app on his phone."
+      "Ahmed's own channels: messages the Discord plugin sends reach only Ahmed (his DM with the bot, renamed boxdesk from boxai#3660, and his private server, where he is the only member), so a reply there is like showing him the terminal and doesn't cross the trust boundary. The same holds for Remote Control sessions in his Claude app and the Herdr app on his phone."
     ]
   }
 }

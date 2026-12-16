@@ -12,8 +12,7 @@ let
   vault = "${home}/src/ai/brain";
   link = path: config.lib.file.mkOutOfStoreSymlink "${vault}/${path}";
 
-  # Notifications: a Discord DM through boxdesk-notify (hosts/boxdesk/bin; relays to boxai's bot
-  # until the bot moves to boxdesk, quoting TITLE and MESSAGE for the remote shell).
+  # Notifications: a Discord DM from the bot through boxdesk-notify (hosts/boxdesk/bin).
   notify = "${home}/.local/bin/boxdesk-notify";
 
   jobEnv = [

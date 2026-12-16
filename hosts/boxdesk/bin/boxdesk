@@ -30,6 +30,7 @@ HOST="$REPO/hosts/boxdesk"
 FLAKE="$REPO#shanab@boxdesk"
 META="$HOST/pacman/shanab-boxdesk"
 AUR_LIST="$HOST/pacman/aur.txt"
+DISCORD_PLUGIN="discord@claude-plugins-official"
 BASELINE="$HOST/baseline/pacman-explicit.txt"
 HM_PROFILE="$HOME/.local/state/nix/profiles/home-manager"
 PRIVATE="${BOXDESK_PRIVATE:-$HOME/src/homelab/boxdesk/private.env}"
@@ -75,10 +76,11 @@ agents_json() {
     enabled+=("$svc=$(systemctl is-enabled "$svc" 2>/dev/null || true)")
   done
   jq -n --arg linger "$linger" --arg agents "$(systemctl --user is-active boxdesk-agents 2>/dev/null || true)" \
+    --arg discord "$(systemctl --user is-active boxdesk-discord 2>/dev/null || true)" \
     --argjson services "$(printf '%s\n' "${enabled[@]}" | lines_json)" \
     --arg tailscale "$(tailscale status --json 2>/dev/null | jq -r '.BackendState // empty' || true)" \
     --arg ts_ssh "$(tailscale debug prefs 2>/dev/null | jq -r '.RunSSH // false' || echo unknown)" \
-    '{linger: ($linger == "yes"), boxdesk_agents: $agents, system_services: $services,
+    '{linger: ($linger == "yes"), boxdesk_agents: $agents, boxdesk_discord: $discord, system_services: $services,
       tailscale: (if $tailscale == "" then "not running" else $tailscale end), tailscale_ssh: ($ts_ssh == "true")}'
 }
 
@@ -230,6 +232,11 @@ apply() {
   case "${1:-}" in
     home)
       home-manager switch --flake "$FLAKE" -b hm-backup
+      # The Discord butler's plugin. Installed for the user but left disabled: discord-session
+      # loads it with --channels for that one session only.
+      if have claude && ! claude plugin list 2>/dev/null | grep -q "$DISCORD_PLUGIN"; then
+        claude plugin install "$DISCORD_PLUGIN" && claude plugin disable "$DISCORD_PLUGIN" && echo "claude plugin: $DISCORD_PLUGIN installed (disabled)"
+      fi
       ;;
     pkgs)
       need_sudo
