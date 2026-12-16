@@ -1,35 +1,30 @@
 {
-  "version": 1,
-  "idle": {
-    "screensaver": 150,
-    "lock": 300
-  },
   "bar": {
-    "position": "top",
     "background": "opaque",
     "layout": {
-      "left": [
-        {
-          "id": "omarchy.menu"
-        },
-        {
-          "id": "omarchy.workspaces"
-        }
-      ],
-      "centerBegin": [
-        {
-          "id": "omarchy.indicators"
-        }
-      ],
       "center": [
         {
-          "id": "omarchy.clock",
+          "id": "omarchy.spacer",
+          "size": 300
+        },
+        {
+          "id": "omarchy.indicators",
+          "items": [
+            "PasswordlessSudo",
+            "PasswordlessLogin",
+            "ScreenRecording",
+            "RemoteSession",
+            "Reminder",
+            "NightLight",
+            "Dnd"
+          ]
+        },
+        {
           "format": "dddd HH:mm",
           "formatAlt": "d MMMM 'W'ww yyyy",
+          "id": "omarchy.clock",
           "verticalFormat": "HH\n—\nmm"
-        }
-      ],
-      "centerEnd": [
+        },
         {
           "id": "omarchy.elsewhen",
           "cities": [
@@ -38,12 +33,11 @@
               "zone": "Europe/Copenhagen"
             },
             {
-              "name": "Dubai",
-              "zone": "Asia/Dubai"
-            },
-            {
-              "name": "Tokyo",
-              "zone": "Asia/Tokyo"
+              "name": "Cairo",
+              "zone": "Africa/Cairo",
+              "lat": 30.06263,
+              "lon": 31.24967,
+              "region": "Cairo Governorate, EG"
             },
             {
               "name": "Los Angeles",
@@ -53,7 +47,9 @@
               "name": "New York",
               "zone": "America/New_York"
             }
-          ]
+          ],
+          "units": "C",
+          "hour24": true
         },
         {
           "id": "omarchy.weather"
@@ -62,9 +58,26 @@
           "id": "omarchy.system-update"
         }
       ],
+      "centerBegin": [],
+      "centerEnd": [],
+      "left": [
+        {
+          "id": "omarchy.menu"
+        },
+        {
+          "id": "omarchy.workspaces"
+        }
+      ],
       "right": [
         {
           "id": "omarchy.tray"
+        },
+        {
+          "id": "omarchy.indicators",
+          "items": [
+            "StayAwake"
+          ],
+          "alwaysShow": true
         },
         {
           "id": "37signals.hey"
@@ -96,19 +109,24 @@
           "id": "superwhisper.panel"
         }
       ]
-    }
+    },
+    "position": "top"
   },
   "dock": {
-    "position": "bottom",
     "pinned": [
       "folio",
-      "chromium",
       "foot",
       "omacalc",
       "omawrite",
       "X",
       "YouTube"
-    ]
+    ],
+    "position": "bottom"
   },
-  "plugins": []
+  "idle": {
+    "lock": 300,
+    "screensaver": 150
+  },
+  "plugins": [],
+  "version": 1
 }

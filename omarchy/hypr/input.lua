@@ -1,6 +1,10 @@
 -- Keep only your personal input overrides here. Uncommented settings below
 -- replace Omarchy's defaults.
 
+-- English (US) and Danish. Switch with Super + I, or click the language code in the
+-- top bar (it only shows once there is more than one layout).
+hl.config({ input = { kb_layout = "us,dk" } })
+
 -- Keyboard layout and options.
 -- See https://wiki.hypr.land/Configuring/Basics/Variables/#input
 -- hl.config({
