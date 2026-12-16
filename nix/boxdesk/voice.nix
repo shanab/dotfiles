@@ -1,6 +1,8 @@
-# Voice messages for the Discord butler (homelab docs/discord-voice-spec.md): ffmpeg,
-# whisper.cpp with its ggml-small model, and the UserPromptSubmit hook that uses them
+# Voice messages for the Discord butler (homelab docs/discord-voice-spec.md): whisper.cpp
+# with its ggml-small model, and the UserPromptSubmit hook that uses them
 # (hosts/boxdesk/discord/hook/boxdesk-discord-voice, registered in the managed Claude policy).
+# ffmpeg comes from Omarchy's pacman package (/usr/bin/ffmpeg), which many desktop apps need;
+# a second copy from Nix would make `boxdesk status` report two owners.
 { config, pkgs, ... }:
 
 let
@@ -18,7 +20,6 @@ in
   home.packages = [
     # whisper-cli. SDL only serves the microphone examples (stream, command, talk-llama).
     (pkgs.whisper-cpp.override { withSDL = false; })
-    pkgs.ffmpeg-headless
   ];
 
   home.file = {
