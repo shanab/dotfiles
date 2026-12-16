@@ -19,6 +19,33 @@ def test_should_start_at_end_when_no_position(tmp_path):
     assert r.read() == [{"i": 1}]
 
 
+def test_should_return_last_session_start_when_no_position(tmp_path):
+    p = str(tmp_path / "spool.jsonl")
+    write(p, {"ev": "SessionStart", "sid": "old"}, {"ev": "Stop", "sid": "old"},
+          {"ev": "SessionStart", "sid": "new"}, {"ev": "PreToolUse", "sid": "new"})
+    r = SpoolReader(p)
+    assert r.read() == [{"ev": "SessionStart", "sid": "new"}]
+    write(p, {"ev": "Stop", "sid": "new"})
+    assert r.read() == [{"ev": "Stop", "sid": "new"}]
+
+
+def test_should_find_session_start_only_in_the_tail(tmp_path, monkeypatch):
+    import boxdesk_discord.spool as spool
+    monkeypatch.setattr(spool, "TAIL_BYTES", 200)
+    p = str(tmp_path / "spool.jsonl")
+    write(p, {"ev": "SessionStart", "sid": "far"}, *({"ev": "Stop", "pad": "x" * 50} for _ in range(5)))
+    assert SpoolReader(p).read() == []
+
+
+def test_should_not_replay_session_start_from_saved_position(tmp_path):
+    p = str(tmp_path / "spool.jsonl")
+    write(p, {"ev": "SessionStart", "sid": "s"})
+    r = SpoolReader(p)
+    r.read()
+    r2 = SpoolReader(p, r.pos)
+    assert r2.read() == []
+
+
 def test_should_return_nothing_when_spool_missing(tmp_path):
     assert SpoolReader(str(tmp_path / "none.jsonl")).read() == []
 

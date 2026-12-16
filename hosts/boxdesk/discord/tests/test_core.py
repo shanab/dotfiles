@@ -136,6 +136,24 @@ def test_should_restart_with_resume_and_confirm_when_session_dies(setup):
     assert texts(sender)[-1] == "✅ Back, conversation resumed."
 
 
+def test_should_resume_session_started_before_companion_when_session_dies(cfg):
+    # boxdesk 2026-12-16: the companion was installed while dormant, the session started, then the
+    # companion's first read began at the end of the spool and never learned the session id.
+    clock, herdr, sender, runner = Clock(), FakeHerdr(), FakeSender(), FakeRunner()
+    spool = os.path.join(cfg.state, "spool.jsonl")
+    os.makedirs(cfg.state, exist_ok=True)
+    hookrec.run(json.dumps(ev("SessionStart", source="startup")), spool, now_ms=int(clock.t * 1000))
+    core = Companion(cfg, herdr, sender, runner, clock=clock, plugin_check=lambda pid: True)
+    run(core.tick_spool())
+    assert core.tracker.session_id and sender.posts == []
+    run(core.tick_watchdog())
+    herdr.term = live_term(fg="zsh")
+    for _ in range(4):
+        clock.t += 15
+        run(core.tick_watchdog())
+    assert runner.calls == [core.tracker.session_id]
+
+
 def test_should_queue_posts_when_discord_down_and_send_later(setup):
     core, clock, herdr, sender, runner, plugin, hook = setup
     sender.fail = True
