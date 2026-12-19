@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# boot-test.sh: on boxai, boot boxdesk's kernel with build-image.sh's initramfs in QEMU
+# boot-test.sh: on a Linux machine with QEMU (first run on boxai), boot boxdesk's kernel with build-image.sh's initramfs in QEMU
 # (software emulation) on a throwaway LUKS disk, and unlock it through the boot SSH server.
 # Works in /tmp/bx-unlock-qemu only: test.img, vmlinuz, host_key.pub, rootfs/ (the image's
 # tree), client and unlisted (throwaway keys). The guest's port 22 is forwarded to 127.0.0.1

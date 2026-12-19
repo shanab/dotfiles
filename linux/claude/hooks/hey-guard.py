@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Claude Code PreToolUse hook (Bash) for boxai: HEY CLI reads and drafts run without asking,
+"""Claude Code PreToolUse hook (Bash) for boxdesk: HEY CLI reads and drafts run without asking,
 and every send asks Ahmed.
 
   allow  every command in the Bash call is a HEY read or draft (plus plain text filters)
@@ -212,7 +212,7 @@ def decide(command):
             return "ask", "HEY " + ", ".join(others) + ": needs Ahmed"
         redirect = any(t in (">", ">>", ">|", "&>", "<>") or t.startswith(">") for s in segs for t in s)
         if plain and not redirect and all(k in ("read", "draft") for k, _ in found):
-            return "allow", "HEY read or draft (boxai policy)"
+            return "allow", "HEY read or draft (boxdesk policy)"
         return None, ""
     except Exception:
         return "ask", "HEY command the guard couldn't read; Ahmed approves"

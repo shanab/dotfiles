@@ -98,16 +98,16 @@ private_drift() { # targets whose installed content differs from the rendered te
   return 0
 }
 
-# boxdesk's key for boxai lives in the vTPM, served by ssh-tpm-agent (homelab
+# boxdesk's SSH keys (boxbox, the Mac mini) live in the vTPM, served by ssh-tpm-agent (homelab
 # docs/boxdesk-herdr-on-boxai-spec.md). The agent is asked only once the TPM exists.
-boxai_key_json() {
+tpm_keys_json() {
   local tpm=false tss=false socket loaded=false keys
   [[ -e /dev/tpmrm0 ]] && tpm=true
   [[ " $(id -nG "$(id -un)") " == *" tss "* ]] && tss=true
   socket=$(systemctl --user is-active ssh-tpm-agent.socket 2>/dev/null || true)
   if [[ $tpm == true && $socket == active ]]; then
     keys=$(SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-tpm-agent.sock" ssh-add -L 2>/dev/null || true)
-    [[ $'\n'$keys$'\n' == *" boxdesk-tpm@boxai"$'\n'* ]] && loaded=true
+    [[ $'\n'$keys$'\n' == *" boxdesk-tpm@boxbox"$'\n'* && $'\n'$keys$'\n' == *" boxdesk-tpm@macmini"$'\n'* ]] && loaded=true
   fi
   jq -n --argjson tpm "$tpm" --argjson tss "$tss" --arg socket "$socket" --argjson loaded "$loaded" \
     '{tpm: $tpm, shanab_in_tss: $tss, agent_socket: $socket, loaded_by_agent: $loaded}'
@@ -115,7 +115,7 @@ boxai_key_json() {
 
 status_json() {
   local channel version omarchy_updates arch_updates reboot_pkgs migrations snapshots \
-    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window priv boxai_key unlock
+    hm_gen lock_age dotfile_drift pkg_drift dupes failed_sys failed_user free_gib sudo_window priv tpm_keys unlock
   version=$(omarchy-version 2>/dev/null || echo unknown)
   channel=$(omarchy-version-channel 2>/dev/null || echo unknown)
   # Both commands exit 0 only when something is pending, and print a message otherwise.
@@ -148,7 +148,7 @@ status_json() {
   free_gib=$(df -BG --output=avail / | tail -1 | tr -dc '0-9')
   sudo -n true 2>/dev/null && sudo_window=true || sudo_window=false
   priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
-  boxai_key=$(boxai_key_json)
+  tpm_keys=$(tpm_keys_json)
   unlock=$("$UNLOCK" status --json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$unlock" || unlock=null
   local agents
   agents=$(agents_json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$agents" || agents=null
@@ -161,7 +161,7 @@ status_json() {
     --argjson dotfile_drift "$dotfile_drift" --argjson pkg_drift "$pkg_drift" --argjson dupes "$dupes" \
     --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
     --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
-    --argjson priv "$priv" --argjson boxai_key "$boxai_key" --argjson unlock "$unlock" --argjson agents "$agents" \
+    --argjson priv "$priv" --argjson tpm_keys "$tpm_keys" --argjson unlock "$unlock" --argjson agents "$agents" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
     --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); installed=${installed#*:}; [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
@@ -173,7 +173,7 @@ status_json() {
       home_manager: {generation: $hm_gen, flake_lock_age_days: $lock_age},
       drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes,
               private_files_differ: $priv},
-      boxai_key: $boxai_key,
+      tpm_keys: $tpm_keys,
       unlock: $unlock,
       agents: $agents,
       failed_units: {system: $failed_sys, user: $failed_user},

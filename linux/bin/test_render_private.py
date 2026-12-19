@@ -143,13 +143,6 @@ class RenderPrivate(unittest.TestCase):
                 self.assertEqual(run.returncode, 0, run.stderr)
                 self.assertIsNone(re.search(r"\{\{[A-Z0-9_]+\}\}", run.stdout), "a placeholder is left")
 
-    def test_should_keep_the_owner_key_when_boxai_renders_its_authorized_keys(self):
-        tool = (REPO / "hosts/boxai/bin/boxai").read_text()
-        owner_fp = re.search(r"^OWNER_KEY='(SHA256:[^']+)'", tool, re.M).group(1)
-        private = self.write("boxai.env", f"BOXDESK_IP={TEST_IP}\n")
-        run = self.render(REPO / "hosts/boxai/ssh/authorized_keys.tmpl", "--require-key", owner_fp, private=private)
-        self.assertEqual(run.returncode, 0, run.stderr)
-
 
 if __name__ == "__main__":
     unittest.main()

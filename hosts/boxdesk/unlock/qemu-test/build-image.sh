@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # build-image.sh: on boxdesk, as shanab, build a test initramfs with this checkout's
 # boxdesk-unlock-ssh hook into /tmp/bx-unlock-test. No sudo; nothing outside /tmp changes.
-# Then run boot-test.sh on boxai with the image, the tree and boxdesk's kernel. See README.md.
+# Then run boot-test.sh on a Linux machine with QEMU (it first ran on boxai), with the image, the tree and boxdesk's kernel. See README.md.
 #
 #   /tmp/bx-unlock-in   a copy of hosts/boxdesk/unlock (this directory's parent)
 #   TEST_PUB            a throwaway ed25519 public key for the test

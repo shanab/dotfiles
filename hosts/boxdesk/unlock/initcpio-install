@@ -1,6 +1,6 @@
 #!/bin/bash
 # mkinitcpio install hook boxdesk-unlock-ssh: boxdesk's boot SSH server, for unlocking the
-# disk from the phone or from boxai. zz-boxdesk-unlock.conf puts it right before encrypt.
+# disk from the phone (through boxbox). zz-boxdesk-unlock.conf puts it right before encrypt.
 # Homelab docs/boxdesk-unlock-spec.md, section 3.2.
 #
 # Without what it needs (keys, the tinyssh host key, a static address) it warns and adds

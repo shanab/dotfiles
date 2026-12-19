@@ -30,12 +30,12 @@ depends=(
   openbsd-netcat   # Zed needs a netcat; named so pacman doesn't stop to ask which one
   ghostty          # terminal, same as the Mac (cmux runs Ghostty); config from the dotfiles
   ttf-jetbrains-mono # the Mac's terminal font (Omarchy ships only the Nerd Font variant)
-  ssh-tpm-agent    # boxdesk's key for boxai lives in the vTPM (homelab docs/boxdesk-herdr-on-boxai-spec.md)
+  ssh-tpm-agent    # boxdesk's SSH keys (boxbox, the Mac mini) live in the vTPM (homelab docs/boxdesk-herdr-on-boxai-spec.md)
   tinyssh          # the boot SSH server for unlocking the disk (homelab docs/boxdesk-unlock-spec.md)
   omarchy-zsh      # zsh with Omarchy's options, aliases and tool setup; omarchy/bashrc starts it, omarchy/zshrc loads it
-  zsh-autosuggestions # the Mac's and boxai's suggestions (keys in linux/zsh/common.zsh)
+  zsh-autosuggestions # the Mac's suggestions (keys in linux/zsh/common.zsh)
   google-chrome    # default browser (Claude in Chrome), from the Omarchy repo; `boxdesk apply browser` adds Omarchy's policies, flags, the extension and the default
-  tailscale        # the phone (Herdr app, SSH) reaches boxdesk as it reached boxai; `boxdesk apply pkgs` enables tailscaled (homelab docs/boxdesk-consolidation-spec.md)
+  tailscale        # the phone (Herdr app, SSH) reaches boxdesk; `boxdesk apply pkgs` enables tailscaled (homelab docs/boxdesk-consolidation-spec.md)
   herdr-core       # hc: the always-on Claude terminals (boxdesk-agents.service, nix/boxdesk/agents.nix) and the Herdr app's runtime
   bun              # runtime of the Claude Discord plugin (discord@claude-plugins-official) for the butler (nix/boxdesk/discord.nix)
   minecraft-launcher # Ahmed's; installed by hand before 2026-12-15, declared that day (Omarchy repo)

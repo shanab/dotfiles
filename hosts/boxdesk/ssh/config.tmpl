@@ -1,12 +1,5 @@
 # ~/.ssh/config on boxdesk, rendered by `boxdesk apply private` (dotfiles hosts/boxdesk/ssh/config.tmpl).
 # The keys live in boxdesk's vTPM and only ssh-tpm-agent can use them (nix/boxdesk/herdr.nix).
-Host boxai
-    HostName {{BOXAI_IP}}
-    User shanab
-    IdentityAgent ${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock
-    IdentityFile ~/.ssh/id_ecdsa_boxai.pub
-    IdentitiesOnly yes
-    ForwardAgent no
 
 # boxbox, the Proxmox host, as root: the agents manage the host from boxdesk (homelab
 # docs/boxdesk-consolidation-spec.md, section 14). Its key also lives in the vTPM.

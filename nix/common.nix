@@ -1,6 +1,6 @@
-# Shared by every Home Manager machine (boxdesk, boxai): the user, Nix housekeeping, and
+# Shared by every Home Manager machine (boxdesk): the user, Nix housekeeping, and
 # CLI tools that no other owner (Omarchy, mise, apt) provides on either machine.
-# One owner per tool: `boxdesk status` and `boxai status` list tools found twice on PATH.
+# One owner per tool: `boxdesk status` lists tools found twice on PATH.
 { pkgs, ... }:
 
 {

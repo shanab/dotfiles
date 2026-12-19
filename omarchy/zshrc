@@ -1,7 +1,7 @@
 # Interactive zsh on boxdesk (Home Manager link to dotfiles omarchy/zshrc). Started by
 # ~/.bashrc (omarchy/bashrc), which stays the login shell so Omarchy's scripts, SSH commands
 # and agents keep running bash. Omarchy's zsh setup (the omarchy-zsh package), then what
-# Omarchy's bash has that it lacks, then the aliases and keys shared with boxai.
+# Omarchy's bash has that it lacks, then the aliases and keys in linux/zsh/common.zsh.
 
 [[ $- != *i* ]] && return
 
@@ -48,7 +48,7 @@ alias mup='MISE_MINIMUM_RELEASE_AGE=0 mise up'
 [[ -r /usr/share/omarchy/default/bash/fns/herdr ]] &&
   emulate ksh -c 'source /usr/share/omarchy/default/bash/fns/herdr'
 
-# The aliases, functions and keys shared with boxai. This file is a link into the
+# The shared aliases, functions and keys. This file is a link into the
 # dotfiles checkout; ../linux/zsh/common.zsh is there.
 source "${${(%):-%x}:A:h}/../linux/zsh/common.zsh"
 

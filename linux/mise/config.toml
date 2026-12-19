@@ -2,8 +2,7 @@
 # Home Manager links this file to ~/.config/mise/config.toml. `omarchy update` upgrades them.
 #
 # Since Omarchy 4.6 the coding agents and CLI tools (claude, codex, gh, hey-cli, uv, playwright-cli, ...)
-# are pacman packages, and Omarchy declares no mise tools. Don't repeat those here; boxai, which has
-# no pacman, declares its copies in ../../hosts/boxai/mise.toml.
+# are pacman packages, and Omarchy declares no mise tools. Don't repeat those here.
 
 [tools]
 # Chrome DevTools from the shell: Lighthouse, performance traces, heap snapshots. Skill: chrome-devtools-cli.

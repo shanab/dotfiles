@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Claude Code's plugins, skills and MCP servers on Ahmed's Linux machines (boxdesk, boxai).
+# Install Claude Code's plugins, skills and MCP servers on Ahmed's Linux machine (boxdesk).
 # Safe to rerun: each step checks first and skips what is already there.
 #
 # What and why (the non-work part of the Mac's agent setup):

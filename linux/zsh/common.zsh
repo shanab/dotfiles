@@ -1,4 +1,4 @@
-# Interactive zsh on every Linux machine (boxai, boxdesk): the aliases, functions and keys
+# Interactive zsh on Linux (boxdesk): the aliases, functions and keys
 # from the Mac's ../../zsh/.zshrc, without the work and Homebrew parts. Each host's zshrc
 # sources this last, so these win over the host's defaults (Omarchy's on boxdesk).
 
