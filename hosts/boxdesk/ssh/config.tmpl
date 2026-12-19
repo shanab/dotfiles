@@ -17,3 +17,14 @@ Host boxbox
     IdentityFile ~/.ssh/id_ecdsa_boxbox.pub
     IdentitiesOnly yes
     ForwardAgent no
+
+# The Mac mini, over the LAN. IPv4 only: the Mac's authorized_keys line is limited to
+# boxdesk's IPv4 address (from=), and mDNS also offers an IPv6 address. Key in the vTPM.
+Host macmini
+    HostName {{MACMINI_HOSTNAME}}
+    AddressFamily inet
+    User shanab
+    IdentityAgent ${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock
+    IdentityFile ~/.ssh/id_ecdsa_macmini.pub
+    IdentitiesOnly yes
+    ForwardAgent no
