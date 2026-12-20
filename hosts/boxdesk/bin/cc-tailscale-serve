@@ -1,0 +1,15 @@
+#!/bin/sh
+# Points this machine's tailnet HTTPS address at the command center gateway (127.0.0.1:3080).
+# Tailnet only: this uses Serve, never Funnel. Needs sudo; run it once by hand. Serve keeps the
+# setting across reboots. To undo it: sudo tailscale serve --https=443 off
+set -eu
+
+# The gateway answers every request (403 without the owner's login); 000 means it is down.
+code=$(curl -s -o /dev/null -w '%{http_code}' -m 3 http://127.0.0.1:3080/ || true)
+if [ "$code" = "000" ]; then
+  echo "The gateway is not answering on 127.0.0.1:3080: systemctl --user status cc-gateway" >&2
+  exit 1
+fi
+
+sudo tailscale serve --bg --https=443 http://127.0.0.1:3080
+tailscale serve status
