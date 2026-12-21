@@ -1,0 +1,46 @@
+#!/usr/bin/env bash
+# Home Manager links it to ~/.local/bin/boxdesk-bt-untrust (dotfiles hosts/boxdesk/bin/);
+# boxdesk-bt-untrust.service (nix/boxdesk/bluetooth.nix) runs it.
+#
+# Keeps the Bluetooth devices whose name matches BOXDESK_BT_UNTRUST (default "Pixel Buds") from
+# being Trusted. A trusted device can connect to boxdesk on its own, and the Pixel Buds do: a few
+# seconds after they are disconnected, or switched to another device, they come back (multipoint
+# is off; tested 2026-12-20). Untrusted, they connect only when boxdesk asks.
+#
+# Omarchy trusts a paired device again on every Connect (`omarchy-bluetooth connect`, which the
+# bar's Bluetooth panel runs), so this watches BlueZ and removes the mark each time it is set.
+# Connecting from the panel keeps working. Other devices (the MX Master) stay trusted.
+set -uo pipefail
+
+PATTERN=${BOXDESK_BT_UNTRUST:-Pixel Buds}
+
+# untrust_if_matching <MAC>: untrust it when its name matches and it is trusted.
+untrust_if_matching() {
+  local mac="$1" info
+  info=$(bluetoothctl info "$mac" 2>/dev/null) || return 0
+  grep -qF "Name: " <<<"$info" || return 0
+  grep -q "Name: .*$PATTERN" <<<"$info" || return 0
+  grep -q $'^\tTrusted: yes' <<<"$info" || return 0
+  bluetoothctl untrust "$mac" >/dev/null && echo "untrusted $mac ($(sed -n 's/^\tName: //p' <<<"$info"))"
+}
+
+# Devices trusted while this wasn't running (a pairing, before boot).
+sweep() {
+  local mac
+  for mac in $(bluetoothctl devices | awk '{print $2}'); do
+    untrust_if_matching "$mac"
+  done
+}
+
+sweep
+
+# One line per signal, such as:
+#   /org/bluez/hci0/dev_AA_BB_CC_DD_EE_FF: org.freedesktop.DBus.Properties.PropertiesChanged
+#   ('org.bluez.Device1', {'Trusted': <true>}, @as [])
+# gdbus exits when bluetoothd goes away; systemd starts this again.
+gdbus monitor --system --dest org.bluez | while IFS= read -r line; do
+  [[ $line == *"'Trusted': <true>"* || $line == *"InterfacesAdded"* ]] || continue
+  if [[ $line =~ dev_([0-9A-F]{2}(_[0-9A-F]{2}){5}) ]]; then
+    untrust_if_matching "${BASH_REMATCH[1]//_/:}"
+  fi
+done
