@@ -15,6 +15,22 @@ in
     ".claude/hooks/hey-guard.py".source = link "linux/claude/hooks/hey-guard.py";
     # One Discord DM to Ahmed (finance and brain notices, failed units), from the Discord bot.
     ".local/bin/boxdesk-notify".source = link "hosts/boxdesk/bin/boxdesk-notify";
+    # The Herdr "discord" workspace: the viewer that follows the Discord session across
+    # restarts, and the check that keeps one such workspace open.
+    ".local/bin/boxdesk-discord-view".source = link "hosts/boxdesk/bin/boxdesk-discord-view";
+    ".local/bin/boxdesk-discord-workspace".source = link "hosts/boxdesk/bin/boxdesk-discord-workspace";
+  };
+
+  # Keeps one Herdr workspace on the Discord session while Herdr runs; never starts Herdr.
+  systemd.user.services.boxdesk-discord-workspace = {
+    Unit.Description = "Herdr workspace on the Discord Claude session (boxdesk)";
+    Service = {
+      ExecStart = "%h/.local/bin/boxdesk-discord-workspace --watch";
+      Environment = "PATH=%h/.local/bin:/usr/bin";
+      Restart = "always";
+      RestartSec = 10;
+    };
+    Install.WantedBy = [ "default.target" ];
   };
 
   # %i is the failed unit's name (from OnFailure=boxdesk-notify@%n.service).

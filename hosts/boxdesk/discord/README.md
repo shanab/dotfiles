@@ -32,6 +32,19 @@ boxdesk-discord doctor                       # token and access files, hc, termi
 discord-session start | restart [--resume <id> | --fresh] | stop | command
 ```
 
+### Watching it in Herdr
+
+While Herdr is running, a workspace labeled **discord** always shows the session.
+`boxdesk-discord-workspace.service` (`nix/boxdesk/agents.nix`) checks every 10 s. If no viewer
+is live, it closes every workspace labeled discord (after a reboot Herdr restores them as dead
+shells) and opens a new one, without taking focus. It never starts Herdr.
+
+The pane runs `boxdesk-discord-view` (`hosts/boxdesk/bin/`). It attaches to the terminal named
+`discord`, follows it to its next terminal when `discord-session` replaces it, and waits for the
+session if it isn't up. Ctrl+\ detaches and Enter attaches again. Closing the workspace brings it back
+within 10 s; `systemctl --user stop boxdesk-discord-workspace` stops that until the next login.
+To test against a throwaway terminal, set `BOXDESK_DISCORD_TERMINAL` and `BOXDESK_DISCORD_PIDFILE`.
+
 ## Tests
 
 ```bash

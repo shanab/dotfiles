@@ -1,0 +1,39 @@
+#!/usr/bin/env bash
+# Home Manager links it to ~/.local/bin/boxdesk-discord-view (dotfiles hosts/boxdesk/bin/).
+# Runs inside the Herdr "discord" workspace, which boxdesk-discord-workspace opens: shows the
+# Discord Claude session (the herdr-core terminal named `discord`) and follows it to its next
+# terminal when discord-session replaces it (a reboot, the bot's `restart`, the doctor).
+#   Ctrl+\ detaches; Enter attaches again. Claude keeps running either way.
+# While it runs, $XDG_RUNTIME_DIR/boxdesk-discord-view.pid holds its pid, which is how
+# boxdesk-discord-workspace knows the workspace is live (the runtime dir is empty after a boot).
+set -uo pipefail
+
+# Overridable to test against a throwaway terminal without touching the real session.
+NAME=${BOXDESK_DISCORD_TERMINAL:-discord}
+PIDFILE=${BOXDESK_DISCORD_PIDFILE:-${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/boxdesk-discord-view.pid}
+
+echo $$ >"$PIDFILE"
+trap '[[ $(cat "$PIDFILE" 2>/dev/null) == $$ ]] && rm -f "$PIDFILE"' EXIT
+trap 'exit 0' HUP INT TERM
+
+# The address (t15, ...) of the live terminal named discord, or nothing.
+live_address() {
+  hc get "$NAME" --json 2>/dev/null | jq -r 'select(.state == "live") | .address // empty' 2>/dev/null
+}
+
+while true; do
+  address=$(live_address)
+  if [[ -z $address ]]; then
+    printf '\033[2J\033[HWaiting for the Discord session (terminal "%s") to start...\n' "$NAME"
+    until address=$(live_address) && [[ -n $address ]]; do sleep 2; done
+  fi
+
+  hc attach "$address"
+
+  # The same terminal still live means Ctrl+\ (a detach); otherwise it ended or was
+  # replaced, so follow it.
+  if [[ $(live_address) == "$address" ]]; then
+    printf '\nDetached from the Discord session. Press Enter to attach again.\n'
+    read -r || exit 0
+  fi
+done

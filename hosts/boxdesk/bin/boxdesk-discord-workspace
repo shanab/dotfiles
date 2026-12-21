@@ -1,0 +1,55 @@
+#!/usr/bin/env bash
+# Home Manager links it to ~/.local/bin/boxdesk-discord-workspace (dotfiles hosts/boxdesk/bin/).
+# Keeps one Herdr workspace, labeled "discord", running boxdesk-discord-view, which shows the
+# Discord Claude session and follows it across restarts.
+#   boxdesk-discord-workspace          check once
+#   boxdesk-discord-workspace --watch  check every 10 s (boxdesk-discord-workspace.service)
+# When no viewer is live it closes every workspace labeled "discord" (after a reboot Herdr
+# restores them as plain shells, attached to nothing) and opens a fresh one, without focus.
+# It never starts the Herdr server: with Herdr not running it does nothing.
+set -euo pipefail
+
+LABEL=discord
+PIDFILE="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/boxdesk-discord-view.pid"
+VIEW="$HOME/.local/bin/boxdesk-discord-view"
+
+herdr_running() {
+  herdr status server 2>/dev/null | grep -qx 'status: running'
+}
+
+viewer_live() {
+  local pid
+  pid=$(cat "$PIDFILE" 2>/dev/null) || return 1
+  [[ $pid =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null
+}
+
+check() {
+  herdr_running || return 0
+  viewer_live && return 0
+
+  local id ws pane
+  for id in $(herdr workspace list | jq -r --arg l "$LABEL" '.result.workspaces[] | select(.label == $l) | .workspace_id'); do
+    herdr workspace close "$id" >/dev/null && echo "closed stale workspace $id"
+  done
+
+  ws=$(herdr workspace create --label "$LABEL" --cwd "$HOME/src" --no-focus)
+  pane=$(jq -r '.result.root_pane.pane_id' <<<"$ws")
+  # The new shell needs a moment before it takes input.
+  sleep 1
+  herdr pane run "$pane" "exec $VIEW" >/dev/null
+  # Wait for the viewer to write its pid, so the next check doesn't open a second one.
+  for _ in $(seq 1 20); do
+    viewer_live && break
+    sleep 0.5
+  done
+  echo "opened workspace $(jq -r '.result.workspace.workspace_id' <<<"$ws") ($pane)"
+}
+
+if [[ ${1:-} == --watch ]]; then
+  while true; do
+    check || echo "check failed, retrying" >&2
+    sleep 10
+  done
+else
+  check
+fi
