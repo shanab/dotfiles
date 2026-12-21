@@ -113,6 +113,9 @@ in
     };
     Service = {
       WorkingDirectory = "${repo}/apps/web";
+      # CC_SITE_HOST (the tailnet name) for the X-Forwarded-Host check behind the command center
+      # gateway; kept out of this public repo.
+      EnvironmentFile = "-%h/.config/command-center/site.env";
       Environment = [
         "PATH=${path}"
         "NODE_ENV=production"

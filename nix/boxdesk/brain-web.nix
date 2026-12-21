@@ -19,6 +19,8 @@ in
     Unit.Description = "brain-web: the Brain app on 127.0.0.1:3110";
     Service = {
       WorkingDirectory = repo;
+      # CC_SITE_HOST (the tailnet name) for the X-Forwarded-Host check; kept out of this public repo.
+      EnvironmentFile = "-%h/.config/command-center/site.env";
       Environment = [
         "PATH=${path}"
         "NODE_ENV=production"
