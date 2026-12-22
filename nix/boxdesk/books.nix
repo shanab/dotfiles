@@ -2,7 +2,7 @@
 # program lives in ~/src/ai/books (a private repo, not this one); these units only run it.
 # Design: that repo's README.md and docs/brief.md.
 #
-# A path unit runs `books run` whenever ~/Books/to-reMarkable changes; a daily timer catches
+# A path unit runs `books run` whenever ~/reMarkable/Books changes; a daily timer catches
 # files that arrived while boxdesk was off. `books setup`, once, in a terminal, by the owner,
 # creates the Adobe activation and pairs rmapi; until then files wait and rmapi is never called.
 #
@@ -36,7 +36,7 @@ in
 
   systemd.user.services.books = {
     Unit = {
-      Description = "books: send new books in ~/Books/to-reMarkable to the reMarkable";
+      Description = "books: send new books in ~/reMarkable/Books to the reMarkable";
       # books notifies about each book itself; this fires only on crashes and timeouts.
       OnFailure = [ "boxdesk-notify@%n.service" ];
       # A switch must never cut a run (an upload) short.
@@ -59,9 +59,9 @@ in
   # Every change in the drop folder (a download finishing, a file saved or moved in) starts a
   # run. books takes its own lock and rescans until the folder is quiet, so bursts are fine.
   systemd.user.paths.books = {
-    Unit.Description = "books: watch ~/Books/to-reMarkable";
+    Unit.Description = "books: watch ~/reMarkable/Books";
     Path = {
-      PathChanged = "%h/Books/to-reMarkable";
+      PathChanged = "%h/reMarkable/Books";
       MakeDirectory = true;
     };
     Install.WantedBy = [ "paths.target" ];

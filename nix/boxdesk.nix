@@ -8,7 +8,7 @@ let
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
 in
 {
-  imports = [ ./boxdesk/herdr.nix ./boxdesk/finance.nix ./boxdesk/brain.nix ./boxdesk/agents.nix ./boxdesk/git.nix ./boxdesk/discord.nix ./boxdesk/voice.nix ./boxdesk/bluetooth.nix ./boxdesk/command-center.nix ./boxdesk/brain-web.nix ./boxdesk/books.nix ];
+  imports = [ ./boxdesk/herdr.nix ./boxdesk/finance.nix ./boxdesk/brain.nix ./boxdesk/agents.nix ./boxdesk/git.nix ./boxdesk/discord.nix ./boxdesk/voice.nix ./boxdesk/bluetooth.nix ./boxdesk/command-center.nix ./boxdesk/brain-web.nix ./boxdesk/books.nix ./boxdesk/remarkable-send.nix ];
 
   # The user, Nix housekeeping and shared CLI tools: common.nix.
 
