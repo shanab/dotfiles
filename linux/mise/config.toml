@@ -14,6 +14,13 @@
 pandoc = "latest"
 # Rust toolchain (rustup-managed: cargo, rustc, clippy, rustfmt) for the `brain` CLI in ~/src/ai/brain.
 rust = "stable"
+# Garmin Connect IQ (~/src/ai/garmin): Java runs the SDK's monkeyc, monkeydo and simulator (needs 11+;
+# 17 is what Garmin's forums report working). The SDK itself is Garmin's and can't be packaged; this
+# CLI downloads it and the device files into ~/.Garmin/ConnectIQ after a one-time
+# `connect-iq-sdk-manager agreement accept` and `login` by the owner. Chosen over AUR connectiq-sdk-manager
+# (a GUI, its checksum pins an unversioned zip Garmin replaced on 2026-12-01).
+java = "temurin-17"
+"github:lindell/connect-iq-sdk-manager-cli" = "latest"
 # Runtime for the npm tools above. Omarchy 4.6 stopped declaring it (its migration pinned 26.13.1 here).
 node = "lts"
 
