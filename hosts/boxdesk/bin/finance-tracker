@@ -1,0 +1,17 @@
+#!/usr/bin/env bash
+# finance-tracker: finance-tracker's CLI, from any folder.
+#
+#   finance-tracker sync status
+#   finance-tracker bank link danske
+#
+# It reads .env and data/ from the current folder, so this runs it in the repo, with the repo's
+# own Python environment. Give files as absolute paths (or ~/...): a relative one is looked up in
+# the repo.
+set -euo pipefail
+
+REPO=${FINANCE_REPO:-$HOME/src/finance-tracker}
+CLI=$REPO/.venv/bin/finance-tracker
+
+[[ -x $CLI ]] || { echo "finance-tracker: $CLI is missing; run 'make install' in $REPO" >&2; exit 1; }
+cd "$REPO"
+exec "$CLI" "$@"

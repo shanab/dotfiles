@@ -39,6 +39,9 @@ in
   # Opens the dashboard.
   home.file.".local/bin/finance".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxdesk/bin/finance";
+  # The CLI, from any folder.
+  home.file.".local/bin/finance-tracker".source =
+    config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxdesk/bin/finance-tracker";
 
   # The daily sync at 09:00 and its retries at 14:00 and 18:00 (homelab spec 4.1). Both
   # are background runs (--background: no PSU headers, at most 3 requests per account,
