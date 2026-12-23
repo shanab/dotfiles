@@ -59,11 +59,22 @@ in
   home.file.".claude/skills/brain".source = link ".brain/claude/skills/brain";
   home.file.".claude/skills/remember".source = link ".brain/claude/skills/remember";
 
-  systemd.user.services.brain-nightly = job "nightly" "distill captured sessions, prepare clips, write the digest" "3h";
+  # Long enough for five long videos in a row; it does nothing when the playlist has nothing new.
+  systemd.user.services.brain-pickup = job "pickup" "clip new playlist videos and prepare them for review" "2h";
+  systemd.user.services.brain-nightly = job "nightly" "a last pickup and the digest" "3h";
   systemd.user.services.brain-weekly = job "weekly" "changelog and lint" "2h";
   systemd.user.services.brain-monthly = job "monthly" "retro: rule proposals from the month's sessions" "1h";
   systemd.user.services.brain-morning = job "morning" "notify when the inbox needs Ahmed or a job failed" "5m";
 
+  # YouTube can't announce playlist changes, so look often. Not persistent: a missed look doesn't matter.
+  systemd.user.timers.brain-pickup = {
+    Unit.Description = "brain: every 15 minutes, new playlist videos";
+    Timer = {
+      OnCalendar = "*:0/15";
+      RandomizedDelaySec = "1m";
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
   systemd.user.timers.brain-nightly = timer "nightly at 02:30" "*-*-* 02:30";
   systemd.user.timers.brain-weekly = timer "weekly on Monday at 06:00" "Mon *-*-* 06:00";
   systemd.user.timers.brain-monthly = timer "monthly on the 1st at 07:00" "*-*-01 07:00";
