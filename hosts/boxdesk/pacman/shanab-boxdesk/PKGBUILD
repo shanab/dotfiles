@@ -18,7 +18,7 @@
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=11
+pkgrel=12
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -28,8 +28,9 @@ depends=(
   omazed           # Zed follows the Omarchy theme and font (Omarchy's own Zed install uses it)
   vulkan-radeon    # Zed needs a Vulkan driver; RADV for the iGPU
   openbsd-netcat   # Zed needs a netcat; named so pacman doesn't stop to ask which one
-  ghostty          # terminal, same as the Mac (cmux runs Ghostty); config from the dotfiles
+  ghostty          # terminal, same as the Mac (cmux runs Ghostty); config from the dotfiles. boxdesk runs the RTL build from ../ghostty
   ttf-jetbrains-mono # the Mac's terminal font (Omarchy ships only the Nerd Font variant)
+  ttf-cascadia-code # Ghostty's Arabic font (linux/ghostty/linux.conf): monospaced Arabic that joins across cells
   ssh-tpm-agent    # boxdesk's SSH keys (boxbox, the Mac mini) live in the vTPM (homelab docs/boxdesk-herdr-on-boxai-spec.md)
   tinyssh          # the boot SSH server for unlocking the disk (homelab docs/boxdesk-unlock-spec.md)
   omarchy-zsh      # zsh with Omarchy's options, aliases and tool setup; omarchy/bashrc starts it, omarchy/zshrc loads it
@@ -41,7 +42,7 @@ depends=(
   minecraft-launcher # Ahmed's; installed by hand before 2026-12-15, declared that day (Omarchy repo)
 )
 source=('shanab-boxdesk.sysusers' 'obsidian-web-clipper.json')
-sha256sums=('fd0e54c5369e430ba8704d761642119bfe26cc850a6c814b0c077c4061328fc6'
+sha256sums=('939fd9ea82e3b10449bce5c87c9aad2d826fb2961b70731da8643772fcd049a2'
             'fc8549332744e880c4441936d890a6f98c459d686731f8ed3412cbcc011a47dc')
 
 package() {
