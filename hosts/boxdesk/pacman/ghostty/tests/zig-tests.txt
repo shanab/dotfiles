@@ -1,5 +1,5 @@
-# Names of the unit tests the RTL patches add (the Zig 'test "..."' blocks). PKGBUILD's check()
-# fails if any is missing from the patched source, so a port can't drop one quietly.
+# Names of the unit tests the RTL patches add (Zig 'test "..."' blocks in the patched source that
+# upstream doesn't have). PKGBUILD's check() fails if any is missing, so a port can't drop one quietly.
 allocation failure safety: computeIsolatingRunSequences pop path
 allocation failure safety: getParEmbeddingLevels
 allocation failure safety: reorderLine empty input
@@ -52,7 +52,6 @@ scratch view API matches default API and reuses capacity
 scratch view matches default API
 shape arabic end tanween no overlap
 shape arabic end tashkeel no overlap
-shape arabic keeps joining across non-font style changes
 shape arabic keeps joining across style changes
 shape arabic multiword end tashkeel stays anchored
 shape arabic RTL
