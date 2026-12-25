@@ -55,6 +55,62 @@ declared_pkgs() { # meta-package depends + AUR list, names only
   grep -v -E '^\s*(#|$)' "$AUR_LIST" 2>/dev/null | awk '{print $1}'
 }
 
+# Local packages: each folder under pacman/ with a PKGBUILD other than the meta-package (such as
+# ghostty, built with Arabic/RTL support). One line each: name declared installed state dir, where
+# state is build (missing or older than declared), ok, or superseded (a newer release from the
+# repos replaced it: never downgraded; see the PKGBUILD's header for what to do).
+local_pkgs_state() {
+  local d info name want have state
+  for d in "$HOST"/pacman/*/; do
+    d=${d%/}
+    [[ $d == "$META" || ! -f $d/PKGBUILD ]] && continue
+    info=$(cd "$d" && makepkg --printsrcinfo)
+    name=$(awk -F' = ' '$1 == "pkgname" {print $2; exit}' <<<"$info")
+    want=$(awk -F' = ' '$1 == "\tepoch" {e = $2 ":"} $1 == "\tpkgver" {v = $2} $1 == "\tpkgrel" {r = $2} END {print e v "-" r}' <<<"$info")
+    have=$(pacman -Q "$name" 2>/dev/null | awk '{print $2}')
+    if [[ -z $have ]] || (( $(vercmp "$have" "$want") < 0 )); then state=build
+    elif [[ $have == "$want" ]]; then state=ok
+    else state=superseded; fi
+    printf '%s %s %s %s %s\n' "$name" "$want" "${have:--}" "$state" "$d"
+  done
+}
+
+# Install one local package (hosts/boxdesk/pacman/<name>, at the version declared there).
+# With a `prebuilt` file in the folder, the packages come from the dotfiles' GitHub release
+# <name>-<version>, built by .github/workflows/<name>-rtl.yml, checked against its SHA256SUMS:
+# ghostty needs more memory to compile than boxdesk can spare. Otherwise it is built here, in a
+# memory-capped scope so a big compile can only kill itself, never the desktop.
+LOCAL_PKG_CACHE="$HOME/.cache/boxdesk/local-pkgs"
+build_local_pkg() {
+  local dir=$1 name=$2 want=$3 build rc=0
+  mkdir -p "$LOCAL_PKG_CACHE"
+  if [[ -f $dir/prebuilt ]]; then
+    local slug tag url f
+    slug=$(git -C "$REPO" remote get-url origin | sed -E 's#^(https://github.com/|git@github.com:)##; s#\.git$##')
+    tag="$name-${want#*:}"
+    url="https://github.com/$slug/releases/download/$tag"
+    build=$(mktemp -d)
+    if ! curl -fsSL -o "$build/SHA256SUMS" "$url/SHA256SUMS"; then
+      rm -rf "$build"
+      echo "boxdesk: no release $tag yet (GitHub Actions builds it after the push; see the Actions tab)" >&2
+      return 1
+    fi
+    while read -r _ f; do curl -fsSL -o "$build/$f" "$url/$f" || rc=1; done <"$build/SHA256SUMS"
+    if ((rc == 0)) && (cd "$build" && sha256sum -c --quiet SHA256SUMS); then
+      sudo -n pacman -U --noconfirm "$build"/*.pkg.tar.zst || rc=1
+    else
+      echo "boxdesk: $tag download or checksum failed" >&2; rc=1
+    fi
+    rm -rf "$build"
+    return $rc
+  fi
+  build=$(mktemp -d)
+  (cd "$dir" && systemd-run --user --scope --quiet --collect -p MemoryMax=5G -p MemorySwapMax=1G \
+    env BUILDDIR="$build" PKGDEST="$LOCAL_PKG_CACHE" SRCDEST="$LOCAL_PKG_CACHE" makepkg -si --noconfirm) || rc=1
+  rm -rf "$build"
+  return $rc
+}
+
 pending_arch_updates() { have checkupdates && checkupdates 2>/dev/null | awk '{print $1}' || true; }
 
 # target|template|mode|needs root
@@ -150,6 +206,8 @@ status_json() {
   priv=$( [[ -r $PRIVATE ]] && private_drift | lines_json || echo '"no private values"')
   tpm_keys=$(tpm_keys_json)
   unlock=$("$UNLOCK" status --json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$unlock" || unlock=null
+  local local_pkgs
+  local_pkgs=$(local_pkgs_state | jq -R 'split(" ") | {name: .[0], declared: .[1], installed: .[2], state: .[3]}' | jq -s .)
   local agents
   agents=$(agents_json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$agents" || agents=null
 
@@ -162,6 +220,7 @@ status_json() {
     --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
     --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
     --argjson priv "$priv" --argjson tpm_keys "$tpm_keys" --argjson unlock "$unlock" --argjson agents "$agents" \
+    --argjson local_pkgs "$local_pkgs" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
     --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); installed=${installed#*:}; [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
@@ -173,6 +232,7 @@ status_json() {
       home_manager: {generation: $hm_gen, flake_lock_age_days: $lock_age},
       drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes,
               private_files_differ: $priv},
+      local_packages: $local_pkgs,
       tpm_keys: $tpm_keys,
       unlock: $unlock,
       agents: $agents,
@@ -191,6 +251,15 @@ plan() {
     pkgs)
       echo "Declared but not installed:"
       comm -23 <(declared_pkgs | sort -u) <(pacman -Qq | sort -u) | sed 's/^/  + /'
+      echo "Local packages (hosts/boxdesk/pacman/<name>):"
+      local name want have state dir
+      while read -r name want have state dir; do
+        case $state in
+          build) echo "  + $name $have -> $want (built from source)" ;;
+          ok) echo "  = $name $want" ;;
+          superseded) echo "  ! $name $have from the repos is newer than the local build $want: left alone; see ${dir#"$REPO"/}/PKGBUILD" ;;
+        esac
+      done < <(local_pkgs_state)
       echo "Installed by the meta-package but no longer declared (removed at next omarchy update):"
       comm -13 <(declared_pkgs | sort -u) <(pacman -Qi shanab-boxdesk 2>/dev/null \
         | awk -F': ' '/^Depends On/ {print $2}' | tr ' ' '\n' | sed 's/[<>=].*//' | grep -v -e '^None$' -e '^$' | sort -u) | sed 's/^/  - /'
@@ -243,6 +312,13 @@ apply() {
       omarchy-snapshot create "boxdesk apply pkgs" >/dev/null 2>&1 || echo "boxdesk: snapshot failed, continuing" >&2
       local build
       build=$(mktemp -d)
+      local name want have state dir
+      while read -r name want have state dir; do
+        case $state in
+          build) build_local_pkg "$dir" "$name" "$want" ;;
+          superseded) echo "boxdesk: $name $have from the repos is newer than the local build $want; left alone (see ${dir#"$REPO"/}/PKGBUILD)" >&2 ;;
+        esac
+      done < <(local_pkgs_state)
       (cd "$META" && BUILDDIR="$build" PKGDEST="$build" SRCDEST="$build" makepkg -si --needed --noconfirm)
       rm -rf "$build"
       mapfile -t aur < <(grep -v -E '^\s*(#|$)' "$AUR_LIST" | awk '{print $1}')

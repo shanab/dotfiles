@@ -1,0 +1,134 @@
+# Ghostty with Arabic (right-to-left) text: letters join and lines read right to left.
+#
+# Upstream Ghostty draws Arabic as separate letters in left-to-right order (ghostty-org/ghostty#1442).
+# Its maintainers closed the outside pull requests in Nov 2026 to build their own in 2027, so this
+# builds the most complete one, #15386 (LordVersA/ghostty, branch rtl-upstream-pr: Ghostty main of
+# 2026-11-28 plus 5 commits), pinned to one commit. It replaces Omarchy's ghostty packages under the
+# same names.
+#
+# Updates still come: the version 1.4.0.r497.* sorts after every Omarchy 1.4.0 build and before any
+# newer release, so `omarchy update` installs the next Ghostty release over this one as usual.
+# `boxdesk status` then reports that Ghostty has no RTL build, and `boxdesk apply pkgs` won't
+# downgrade it. Then: if the release has RTL support (ghostty#1442), delete this folder; if not, point
+# _commit at a fork commit based on that release and set pkgver to <release>.r<commits>.rtl.
+#
+# The rest follows Omarchy's own PKGBUILD (omacom/omarchy-pkgs pkgbuilds/ghostty, MIT): the same
+# pinned Zig, build flags and LLVM patch. Built by GitHub Actions (.github/workflows/ghostty-rtl.yml)
+# into the release ghostty-<pkgver>-<pkgrel>, which `boxdesk apply pkgs` installs (see ./prebuilt):
+# the optimised compile needs more than 6 GB, which ran boxdesk out of memory. Bump pkgrel for a rebuild.
+
+pkgbase=ghostty
+pkgname=(ghostty ghostty-shell-integration ghostty-terminfo)
+_commit=2531d029a8c1e053a6e6c9bfbe44b7c128cdafaa
+pkgver=1.4.0.r497.rtl15386
+pkgrel=1
+pkgdesc='Fast, native, feature-rich terminal emulator (with Arabic/RTL support, ghostty#15386)'
+arch=(x86_64)
+url='https://github.com/LordVersA/ghostty/tree/rtl-upstream-pr'
+license=(MIT)
+depends=(
+  bzip2
+  fontconfig
+  freetype2
+  glib2
+  glibc
+  gtk4
+  gtk4-layer-shell
+  harfbuzz
+  libadwaita
+  libegl
+  libpng
+  oniguruma
+  pixman
+  wayland
+  zlib
+)
+makedepends=(
+  blueprint-compiler
+  curl
+  gettext
+  pkgconf
+)
+options=(!debug)
+_zigver=0.17.0
+_archive="ghostty-$_commit"
+source=(
+  "ghostty-$_commit.tar.gz::https://github.com/LordVersA/ghostty/archive/$_commit.tar.gz"
+  'build-data-llvm.patch'
+  "https://ziglang.org/download/$_zigver/zig-x86_64-linux-$_zigver.tar.xz"
+)
+sha256sums=(
+  '135b85c19fab203dcf0b46312767053d3231274da19461114f2ec293ae507330'
+  'd9f5781b748651fa1ff7b919f4a79cd8570118faefe2848f64f02ea4220257ba'
+  '1cbe9df9f27e6b78d14ccbca43b6703a404ef79ef1c463de901d7f088d4e2026'
+)
+
+prepare() {
+  cd "$_archive"
+  # Zig's native x86 linker cannot read .sframe relocations in Arch's crt1.o (Omarchy's patch).
+  patch -Np1 -i "$srcdir/build-data-llvm.patch"
+  # `zig build --fetch=all` unpacks every dependency, lazy ones included, for the offline build.
+  PATH="$srcdir/zig-x86_64-linux-$_zigver:$PATH" \
+    ZIG_GLOBAL_CACHE_DIR="$srcdir/zig-global-cache" \
+    zig build --fetch=all --pkg-dir "$srcdir/zig-pkg"
+}
+
+build() {
+  cd "$_archive"
+  PATH="$srcdir/zig-x86_64-linux-$_zigver:$PATH" \
+    ZIG_GLOBAL_CACHE_DIR="$srcdir/zig-global-cache" \
+    DESTDIR=build \
+    zig build -j4 \
+      --prefix /usr \
+      --system "$srcdir/zig-pkg" \
+      -Doptimize=ReleaseFast \
+      -Dgtk-x11=true \
+      -Dcpu=baseline \
+      -Dpie=true \
+      -Demit-docs=false \
+      -Dversion-string="1.4.0+r497.rtl15386.$pkgrel" \
+      --build-id=sha1
+}
+
+check() {
+  cd "$_archive"
+  # The RTL work lives in the shaper; run its tests (HarfBuzz backend on Linux).
+  PATH="$srcdir/zig-x86_64-linux-$_zigver:$PATH" \
+    ZIG_GLOBAL_CACHE_DIR="$srcdir/zig-global-cache" \
+    zig build test -j4 --system "$srcdir/zig-pkg" -Dtest-filter=shaper
+}
+
+package_ghostty() {
+  depends+=(ghostty-shell-integration ghostty-terminfo)
+
+  cd "$_archive"
+  cp -a build/* "$pkgdir/"
+  install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/ghostty/LICENSE"
+  rm -r "$pkgdir/usr/share/terminfo" \
+    "$pkgdir/usr/share/ghostty/shell-integration"
+  rm -rf "$pkgdir/usr/share/nautilus-python"
+  # Arch ships libghostty-vt as its own package (as Omarchy's package does).
+  rm -rf "$pkgdir/usr/include" "$pkgdir"/usr/lib/libghostty-vt.* \
+    "$pkgdir/usr/share/pkgconfig"
+}
+
+package_ghostty-shell-integration() {
+  pkgdesc='Shell integration scripts for Ghostty'
+  depends=()
+
+  cd "$_archive"
+  install -d "$pkgdir/usr/share/ghostty/shell-integration"
+  cp -a build/usr/share/ghostty/shell-integration/. \
+    "$pkgdir/usr/share/ghostty/shell-integration/"
+  install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}
+
+package_ghostty-terminfo() {
+  pkgdesc='Terminfo for Ghostty'
+  depends=()
+
+  cd "$_archive"
+  install -d "$pkgdir/usr/share/terminfo"
+  cp -a build/usr/share/terminfo/x "$pkgdir/usr/share/terminfo/"
+  install -Dm0644 LICENSE "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+}

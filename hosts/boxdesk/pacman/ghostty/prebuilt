@@ -1,0 +1,2 @@
+# Marker: boxdesk apply pkgs installs this package from the GitHub release built by
+# .github/workflows/ghostty-rtl.yml instead of compiling it (needs more memory than boxdesk has).

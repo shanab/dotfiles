@@ -1,0 +1,64 @@
+# Builds boxdesk's Ghostty with Arabic/RTL support (hosts/boxdesk/pacman/ghostty) and publishes the
+# packages as a GitHub release, tag ghostty-<pkgver>-<pkgrel>. `boxdesk apply pkgs` downloads and
+# installs them: compiling Ghostty needs more memory than boxdesk can spare (it once ran out).
+# Runs when the PKGBUILD folder changes; a version that already has a release is skipped.
+name: ghostty-rtl
+
+on:
+  push:
+    branches: [main]
+    paths: ['hosts/boxdesk/pacman/ghostty/**', '.github/workflows/ghostty-rtl.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    steps:
+      - name: Tools
+        run: pacman -Syu --noconfirm --needed git github-cli
+
+      - uses: actions/checkout@v4
+
+      - name: Version
+        id: v
+        working-directory: hosts/boxdesk/pacman/ghostty
+        run: |
+          chown -R nobody . && info=$(su nobody -s /bin/bash -c 'makepkg --printsrcinfo')
+          ver=$(awk -F' = ' '$1 == "\tpkgver" {print $2}' <<<"$info")
+          rel=$(awk -F' = ' '$1 == "\tpkgrel" {print $2}' <<<"$info")
+          echo "tag=ghostty-$ver-$rel" >>"$GITHUB_OUTPUT"
+
+      - name: Already released?
+        id: have
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git config --global --add safe.directory "$GITHUB_WORKSPACE"
+          if gh release view "${{ steps.v.outputs.tag }}" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "skip=true" >>"$GITHUB_OUTPUT"; echo "${{ steps.v.outputs.tag }} is already released"
+          fi
+
+      - name: Build
+        if: steps.have.outputs.skip != 'true'
+        working-directory: hosts/boxdesk/pacman/ghostty
+        run: |
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
+          chown -R builder .
+          su builder -c 'makepkg -s --noconfirm'
+          sha256sum *.pkg.tar.zst | tee SHA256SUMS
+
+      - name: Release
+        if: steps.have.outputs.skip != 'true'
+        working-directory: hosts/boxdesk/pacman/ghostty
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "${{ steps.v.outputs.tag }}" -R "$GITHUB_REPOSITORY" \
+            --title "${{ steps.v.outputs.tag }}" --target "$GITHUB_SHA" \
+            --notes "Ghostty with Arabic/RTL support for boxdesk, built from hosts/boxdesk/pacman/ghostty at $GITHUB_SHA. Installed by \`boxdesk apply pkgs\`." \
+            *.pkg.tar.zst SHA256SUMS
