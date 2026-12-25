@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# `omarchy refresh pacman` just rewrote /etc/pacman.conf from Omarchy's template: put back the hold
+# on packages boxdesk builds itself (ghostty), before the package transaction would swap them.
+# Omarchy has dropped sudo here, so this asks for the password. Managed in ~/src/dotfiles/omarchy.
+sudo -v && "$HOME/.local/bin/boxdesk" apply hold ||
+  echo "boxdesk: pacman hold not restored; run 'boxdesk apply hold' before 'omarchy update'" >&2
+exit 0

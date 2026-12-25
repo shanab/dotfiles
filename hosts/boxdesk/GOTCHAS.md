@@ -2,6 +2,10 @@
 
 - `boxdesk status` "installed" only means the declared parts are applied; anything not declared isn't checked.
 - `boxdesk apply pkgs|os|unlock` needs a sudo window (`omarchy-sudo-passwordless N`); `unlock` also rebuilds the UKI.
+- Ghostty is a local build with Arabic support (`hosts/boxdesk/pacman/ghostty`, see its README): pacman
+  holds the stock `ghostty*` packages (IgnorePkg), so `omarchy update` prints "ignoring package
+  upgrade" for them. That's intended: the next release arrives as the Arabic build, ported and tested
+  by GitHub Actions. Never `pacman -S ghostty` over it, and never build it here (it needs about 8 GB).
 - Omarchy's pacman hook `05-omarchy-passwordless-revoke.hook` cancels the sudo window when
   `omarchy-settings` is upgraded, so a big Omarchy update stops half-way (packages done, migrations
   not). Re-run `boxdesk apply os` with a fresh window; don't reboot before the migrations and boot check finish.

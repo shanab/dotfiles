@@ -1,0 +1,21 @@
+# What a working Arabic Ghostty draws for cases.sh, one line per case: the separate pieces of ink,
+# left to right, as start+width in cells (check.py). Read from a screenshot of the RTL build and
+# checked by eye on 2026-12-25; stock Ghostty fails every Arabic case.
+#
+# Pieces in the Arabic words (Cascadia Mono): محمد is one piece, 4 cells. سلام is three: م (1 cell),
+# then the ا of the لا ligature, which Cascadia draws as a slanted stroke of its own (1 cell), then
+# سل (2 cells). عام is م (1) and عا (2); عالم is لم (2) and عا (2). JetBrains Mono's 0 is two
+# pieces, the ring and its dot. Right to left shows as the first letter sitting rightmost.
+#
+# Change this file only when what Ghostty draws is right and only the measurement moved (a new
+# font version, say), never to make a broken render pass.
+
+ltr-control:        0+1 1+1 2+1 3+1 4+1                    # hello
+joined-word:        0+4                                    # محمد in one piece
+rtl-letter-order:   0+1 1+1 2+2                            # سلام: م on the left, سل on the right
+rtl-word-order:     0+1 1+1 2+2 5+4                        # محمد سلام: محمد on the right
+rtl-run-in-ltr:     0+1 1+1 2+1 4+4 9+1 10+1 11+2 14+1 15+1 16+1  # abc, then محمد before سلام, xyz
+digits-in-rtl:      0+1 1+1 1+1 2+1 3+1 5+1 6+2            # 2026 on the left, then عام
+bold-mid-word:      0+4                                    # مح bold + مد still one piece
+pane-border:        0+1 1+1 2+2 5+1 7+4                    # سلام │ محمد: no swap across the border
+colour-mid-word:    0+4 5+2 7+2                            # م + red حم + د one piece, then عالم

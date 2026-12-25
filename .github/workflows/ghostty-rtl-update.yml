@@ -1,0 +1,269 @@
+# Keeps boxdesk's Arabic Ghostty on the latest Ghostty release with no one watching.
+# Every day (or by hand, optionally with a tag):
+#   1. check:  a new Ghostty release, or an Arch rebuild of ghostty (new libraries)? (ci/check-upstream.sh)
+#   2. update: point the PKGBUILD at it on branch ghostty-rtl/<tag> and check the patches apply (ci/update.sh)
+#   3. verify: build, every unit test, the Arabic render test, and release (ghostty-rtl.yml)
+#   4. merge:  fast-forward main to that branch, so boxdesk's `omarchy update` installs the release
+# If the patches don't apply, or the build or a test fails on a new release:
+#   5. port:   Claude Code ports the patches (ci/port-prompt.md) on branch ghostty-rtl/port-<tag>,
+#              the same build and tests run on its work, and a pull request waits for Ahmed. Claude
+#              never merges; merging it releases through ghostty-rtl.yml.
+# A failed rebuild, or a port that changes nothing, opens an issue instead.
+# The port needs the secret CLAUDE_CODE_OAUTH_TOKEN (from `claude setup-token`).
+name: ghostty-rtl-update
+
+on:
+  schedule:
+    - cron: '23 4 * * *'
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Ghostty release to move to (default the latest; an older tag tests the port)
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+  pull-requests: write
+  issues: write
+
+concurrency:
+  group: ghostty-rtl-update
+
+env:
+  PKG: hosts/boxdesk/pacman/ghostty
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      action: ${{ steps.c.outputs.action }}
+      tag: ${{ steps.c.outputs.tag }}
+      arch: ${{ steps.c.outputs.arch }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: c
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: bash "$PKG/ci/check-upstream.sh" $TAG | tee -a "$GITHUB_OUTPUT"
+
+  update:
+    needs: check
+    if: needs.check.outputs.action != 'none'
+    runs-on: ubuntu-latest
+    outputs:
+      branch: ${{ steps.u.outputs.branch }}
+      applies: ${{ steps.u.outputs.applies }}
+    steps:
+      - uses: actions/checkout@v5
+      - id: u
+        env:
+          ACTION: ${{ needs.check.outputs.action }}
+          TAG: ${{ needs.check.outputs.tag }}
+          ARCH: ${{ needs.check.outputs.arch }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          status=0
+          if [[ $ACTION == release ]]; then
+            branch="ghostty-rtl/$TAG"
+            bash "$PKG/ci/update.sh" release "$TAG" "$ARCH" 2>&1 | tee "$RUNNER_TEMP/update.log" || status=${PIPESTATUS[0]}
+            msg="ghostty: Arabic build of Ghostty $TAG"
+          else
+            branch="ghostty-rtl/rebuild-$ARCH"
+            bash "$PKG/ci/update.sh" rebuild "$ARCH" 2>&1 | tee "$RUNNER_TEMP/update.log" || status=${PIPESTATUS[0]}
+            msg="ghostty: rebuild against Arch's ghostty $ARCH (new libraries)"
+          fi
+          [[ $status == 0 || $status == 3 ]] || exit "$status"
+          git checkout -b "$branch"
+          git commit -qam "$msg" -m "By .github/workflows/ghostty-rtl-update.yml."
+          git push -f origin "$branch"
+          echo "branch=$branch" >>"$GITHUB_OUTPUT"
+          echo "applies=$([[ $status == 0 ]] && echo true || echo false)" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: update-log
+          path: ${{ runner.temp }}/update.log
+
+  verify:
+    needs: update
+    if: needs.update.outputs.applies == 'true'
+    uses: ./.github/workflows/ghostty-rtl.yml
+    with:
+      ref: ${{ needs.update.outputs.branch }}
+      release: true
+      artifacts: -update
+
+  merge:
+    needs: [update, verify]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - env:
+          BRANCH: ${{ needs.update.outputs.branch }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git fetch origin "$BRANCH" main
+          git checkout -B land "origin/$BRANCH"
+          git rebase origin/main   # main may have moved since the branch was cut
+          git push origin land:main
+          git push origin --delete "$BRANCH"
+
+  port:
+    needs: [check, update, verify]
+    if: >-
+      always() && needs.check.outputs.action == 'release' && needs.update.result == 'success' &&
+      (needs.update.outputs.applies == 'false' || needs.verify.result == 'failure')
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    outputs:
+      branch: ${{ steps.commit.outputs.branch }}
+      changed: ${{ steps.commit.outputs.changed }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.update.outputs.branch }}
+          persist-credentials: false   # Claude works without the GitHub token
+      - uses: actions/download-artifact@v4
+        with:
+          name: update-log
+          path: ${{ runner.temp }}
+      - name: What failed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          {
+            echo "== ci/update.sh"; cat "$RUNNER_TEMP/update.log"
+            if [[ $VERIFY == failure ]]; then
+              echo "== the build or a test failed; the end of each failed job's log:"
+              for id in $(gh run view "$GITHUB_RUN_ID" -R "$GITHUB_REPOSITORY" --json jobs \
+                  --jq '.jobs[] | select(.conclusion == "failure") | .databaseId'); do
+                gh run view -R "$GITHUB_REPOSITORY" --job "$id" --log-failed | tail -150
+              done
+            fi
+          } >"$RUNNER_TEMP/failure.log" 2>&1
+          tail -40 "$RUNNER_TEMP/failure.log"
+      - name: Claude ports the patches
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          [[ -n $CLAUDE_CODE_OAUTH_TOKEN ]] || { echo "no CLAUDE_CODE_OAUTH_TOKEN secret: can't port" >&2; exit 1; }
+          npm install -g @anthropic-ai/claude-code >/dev/null
+          git rev-parse HEAD >"$RUNNER_TEMP/base"
+          export FAILURE_LOG="$RUNNER_TEMP/failure.log" PORT_NOTES="$RUNNER_TEMP/port-notes.md"
+          envsubst '$TAG $FAILURE_LOG $PORT_NOTES' <"$PKG/ci/port-prompt.md" >"$RUNNER_TEMP/prompt.md"
+          claude -p "$(cat "$RUNNER_TEMP/prompt.md")" --model claude-opus-5-6 \
+            --dangerously-skip-permissions --max-turns 400 --output-format stream-json --verbose \
+            >"$RUNNER_TEMP/claude.jsonl" || echo "claude exited with $?"
+          [[ -f $PORT_NOTES ]] || echo "Result: FAIL (Claude wrote no notes)" >"$PORT_NOTES"
+          # The notes go into a public pull request and the patches into the repo: no token in either.
+          python3 -c 'import os,sys; p=sys.argv[1]; t=os.environ["CLAUDE_CODE_OAUTH_TOKEN"]; s=open(p).read(); open(p,"w").write(s.replace(t,"[redacted]"))' "$PORT_NOTES"
+          if git diff "$(cat "$RUNNER_TEMP/base")" | grep -qF -- "$CLAUDE_CODE_OAUTH_TOKEN"; then
+            echo "the token turned up in the changes; rejected" >&2; exit 1
+          fi
+          cat "$PORT_NOTES"
+      - name: Check Claude kept to the package
+        run: |
+          base=$(cat "$RUNNER_TEMP/base")
+          # Claude was told not to commit; fold any commits it made back into the working tree.
+          [[ $(git rev-parse HEAD) == "$base" ]] || git reset -q --soft "$base"
+          git status --porcelain --untracked-files=all
+          bad=$(git status --porcelain --untracked-files=all | awk '{print $NF}' |
+            grep -vE "^$PKG/(PKGBUILD|[^/]+\.patch)$" | grep -vE "^$PKG/render-test/" || true)
+          if [[ -n $bad ]]; then
+            echo "Claude changed files outside the PKGBUILD and patches; rejected:" >&2
+            echo "$bad" >&2
+            exit 1
+          fi
+      - id: commit
+        env:
+          TAG: ${{ needs.check.outputs.tag }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          rm -rf "$PKG/render-test"
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          branch="ghostty-rtl/port-$TAG"
+          git add -A "$PKG"
+          if git diff --cached --quiet; then
+            echo "changed=false" >>"$GITHUB_OUTPUT"; exit 0
+          fi
+          git commit -qm "ghostty: port the Arabic/RTL patches to Ghostty $TAG" -m "Ported by Claude Code in .github/workflows/ghostty-rtl-update.yml."
+          git push -f "https://x-access-token:$GH_TOKEN@github.com/$GITHUB_REPOSITORY" "HEAD:refs/heads/$branch"
+          echo "branch=$branch" >>"$GITHUB_OUTPUT"
+          echo "changed=true" >>"$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: port
+          path: |
+            ${{ runner.temp }}/port-notes.md
+            ${{ runner.temp }}/claude.jsonl
+            ${{ runner.temp }}/failure.log
+          retention-days: 30
+
+  port-verify:
+    needs: port
+    if: needs.port.outputs.changed == 'true'
+    uses: ./.github/workflows/ghostty-rtl.yml
+    with:
+      ref: ${{ needs.port.outputs.branch }}
+      release: false
+      artifacts: -port
+
+  port-pr:
+    needs: [check, port, port-verify]
+    if: always() && needs.port.result == 'success' && needs.port.outputs.changed == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: port
+          path: port
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.check.outputs.tag }}
+          BRANCH: ${{ needs.port.outputs.branch }}
+          VERIFIED: ${{ needs.port-verify.result }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [[ $VERIFIED == success ]]; then
+            verdict="**CI: every unit test and the Arabic render test pass** on this branch ([run]($run), screenshot in the render-test artifact). Merging releases it, and boxdesk installs it at the next \`omarchy update\`."
+            draft=()
+          else
+            verdict="**CI: the build or a test FAILS** on this branch ([run]($run)). Not ready: see Claude's notes below."
+            draft=(--draft)
+          fi
+          {
+            echo "Ghostty $TAG is out and the Arabic/RTL patches no longer fit, so Claude Code ported them."
+            echo; echo "$verdict"; echo
+            echo "Review the patch changes, then merge. Claude doesn't merge."
+            echo; echo "## Claude's notes"; echo; cat port/port-notes.md
+          } >body.md
+          gh pr create -R "$GITHUB_REPOSITORY" --base main --head "$BRANCH" "${draft[@]}" \
+            --title "ghostty: Arabic/RTL patches ported to Ghostty $TAG" --body-file body.md
+
+  issue:
+    needs: [check, update, verify, merge, port, port-pr]
+    if: >-
+      always() && (
+        needs.update.result == 'failure' || needs.merge.result == 'failure' ||
+        (needs.check.outputs.action == 'rebuild' && needs.verify.result == 'failure') ||
+        needs.port.result == 'failure' || needs.port-pr.result == 'failure' ||
+        (needs.port.result == 'success' && needs.port.outputs.changed != 'true'))
+    runs-on: ubuntu-latest
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          ACTION: ${{ needs.check.outputs.action }}
+          TAG: ${{ needs.check.outputs.tag }}
+        run: |
+          run="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          gh issue create -R "$GITHUB_REPOSITORY" --title "ghostty-rtl-update needs a look ($ACTION ${TAG:-})" \
+            --body "The daily Arabic Ghostty update couldn't finish on its own: $run. boxdesk keeps its current Arabic Ghostty (the stock packages stay held) until this is fixed."

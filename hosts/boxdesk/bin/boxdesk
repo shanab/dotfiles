@@ -4,10 +4,12 @@
 #   boxdesk status [--json]
 #   boxdesk plan  home|pkgs|os|private|unlock|browser
 #   boxdesk apply home|pkgs|os|private|unlock|browser
+#   boxdesk apply local-pkgs   (the hold and local packages only: run by `omarchy update`)
+#   boxdesk apply hold         (the pacman hold only: run by `omarchy refresh pacman`)
 #   boxdesk rollback home
 #   boxdesk unlock-once|unlock-cancel|unlock-enrol   (hosts/boxdesk/unlock/boxdesk-unlock)
 #
-# status and plan never change anything. apply pkgs|os|unlock|browser need a sudo window
+# status and plan never change anything. apply pkgs|local-pkgs|hold|os|unlock|browser need a sudo window
 # (omarchy-sudo-passwordless) that Ahmed opens himself. private renders ~/.ssh/config and the
 # Claude policy (/etc/claude-code/managed-settings.d/50-boxdesk.json; root, so a sudo window
 # when it changes) from hosts/boxdesk/{ssh,claude}/*.tmpl with values from the homelab repo
@@ -73,6 +75,45 @@ local_pkgs_state() {
     else state=superseded; fi
     printf '%s %s %s %s %s\n' "$name" "$want" "${have:--}" "$state" "$d"
   done
+}
+
+# Local packages with a `hold` file (ghostty) replace repo packages of the same names, so pacman
+# holds those names: `omarchy update` must not swap the local build for one from the repos (for
+# ghostty, a new release without Arabic support) before the local build of it exists.
+# pacman -U still installs them. One IgnorePkg line in /etc/pacman.conf's [options], after the
+# marker comment; omarchy/hooks/pre-refresh-pacman.d puts it back after `omarchy refresh pacman`
+# rewrites the file.
+PACMAN_CONF=/etc/pacman.conf
+HOLD_MARKER="# boxdesk: local builds held from the repos (hosts/boxdesk/pacman/*/hold)"
+held_pkgs() {
+  local d
+  for d in "$HOST"/pacman/*/; do
+    [[ -f $d/hold && -f $d/PKGBUILD ]] || continue
+    (cd "$d" && makepkg --printsrcinfo) | awk -F' = ' '$1 == "pkgname" {print $2}'
+  done | sort -u | xargs
+}
+hold_line() { local names; names=$(held_pkgs); [[ -n $names ]] && echo "IgnorePkg = $names"; }
+hold_ok() { # the conf holds exactly what's declared
+  local want have
+  want=$(hold_line || true)
+  have=$(grep -A1 -xF "$HOLD_MARKER" "$PACMAN_CONF" 2>/dev/null | sed -n 2p)
+  [[ $want == "$have" ]]
+}
+ensure_hold() {
+  hold_ok && return 0
+  local line tmp
+  line=$(hold_line || true)
+  tmp=$(mktemp)
+  # Drop the old marked pair, then put the new one right under [options].
+  awk -v m="$HOLD_MARKER" -v l="$line" '
+    $0 == m {skip = 1; next}
+    skip {skip = 0; if ($0 ~ /^IgnorePkg/) next}
+    {print}
+    /^\[options\]$/ && l != "" {print m; print l}
+  ' "$PACMAN_CONF" >"$tmp"
+  sudo -n install -m 644 -o root -g root "$tmp" "$PACMAN_CONF"
+  rm -f "$tmp"
+  echo "pacman hold: ${line:-none}"
 }
 
 # Install one local package (hosts/boxdesk/pacman/<name>, at the version declared there).
@@ -208,6 +249,15 @@ status_json() {
   unlock=$("$UNLOCK" status --json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$unlock" || unlock=null
   local local_pkgs
   local_pkgs=$(local_pkgs_state | jq -R 'split(" ") | {name: .[0], declared: .[1], installed: .[2], state: .[3]}' | jq -s .)
+  # Held packages: what the repos offer that the hold keeps out (a newer Ghostty release waits here
+  # until its Arabic build is released).
+  local held_json name repo
+  held_json=$(for name in $(held_pkgs); do
+    repo=$(pacman -Si "$name" 2>/dev/null | awk -F': ' '/^Version/ {print $2; exit}')
+    printf '%s %s %s\n' "$name" "$(pacman -Q "$name" 2>/dev/null | awk '{print $2}')" "${repo:--}"
+  done | jq -R 'split(" ") | {name: .[0], installed: .[1], repos: .[2]}' | jq -s .)
+  local hold_in_place
+  hold_ok && hold_in_place=true || hold_in_place=false
   local agents
   agents=$(agents_json 2>/dev/null) && jq -e . >/dev/null 2>&1 <<<"$agents" || agents=null
 
@@ -220,7 +270,7 @@ status_json() {
     --argjson failed_sys "$failed_sys" --argjson failed_user "$failed_user" \
     --argjson free_gib "${free_gib:-null}" --argjson sudo_window "$sudo_window" \
     --argjson priv "$priv" --argjson tpm_keys "$tpm_keys" --argjson unlock "$unlock" --argjson agents "$agents" \
-    --argjson local_pkgs "$local_pkgs" \
+    --argjson local_pkgs "$local_pkgs" --argjson held "$held_json" --argjson hold_in_place "$hold_in_place" \
     --arg reboot_marker "$([[ -e $HOME/.local/state/omarchy/reboot-required ]] && echo true || echo false)" \
     --arg kernel_running "$(uname -r)" \
     --arg kernel_reboot "$(installed=$(pacman -Q linux-omarchy 2>/dev/null | awk '{print $2}'); installed=${installed#*:}; [[ -z $installed || "$installed-omarchy" == "$(uname -r)" ]] && echo false || echo true)" \
@@ -233,6 +283,7 @@ status_json() {
       drift: {uncommitted: $dotfile_drift, undeclared_packages: $pkg_drift, tools_with_two_owners: $dupes,
               private_files_differ: $priv},
       local_packages: $local_pkgs,
+      pacman_hold: {in_place: $hold_in_place, packages: $held},
       tpm_keys: $tpm_keys,
       unlock: $unlock,
       agents: $agents,
@@ -255,11 +306,19 @@ plan() {
       local name want have state dir
       while read -r name want have state dir; do
         case $state in
-          build) echo "  + $name $have -> $want (built from source)" ;;
+          build) echo "  + $name $have -> $want ($([[ -f $dir/prebuilt ]] && echo "from its GitHub release" || echo "built from source"))" ;;
           ok) echo "  = $name $want" ;;
           superseded) echo "  ! $name $have from the repos is newer than the local build $want: left alone; see ${dir#"$REPO"/}/PKGBUILD" ;;
         esac
       done < <(local_pkgs_state)
+      if hold_ok; then echo "  = pacman hold: $(hold_line || echo none)"
+      else echo "  + pacman hold: $(hold_line || echo none) (in $PACMAN_CONF)"; fi
+      local held repo
+      for held in $(held_pkgs); do
+        repo=$(pacman -Si "$held" 2>/dev/null | awk -F': ' '/^Version/ {print $2; exit}')
+        [[ -n $repo ]] && (( $(vercmp "$repo" "$(pacman -Q "$held" 2>/dev/null | awk '{print $2}')") > 0 )) \
+          && echo "  ~ $held $repo is in the repos, held until its local build is released"
+      done
       echo "Installed by the meta-package but no longer declared (removed at next omarchy update):"
       comm -13 <(declared_pkgs | sort -u) <(pacman -Qi shanab-boxdesk 2>/dev/null \
         | awk -F': ' '/^Depends On/ {print $2}' | tr ' ' '\n' | sed 's/[<>=].*//' | grep -v -e '^None$' -e '^$' | sort -u) | sed 's/^/  - /'
@@ -297,8 +356,28 @@ plan() {
   esac
 }
 
+apply_local_pkgs() {
+  ensure_hold
+  local name want have state dir rc=0
+  while read -r name want have state dir; do
+    case $state in
+      build) build_local_pkg "$dir" "$name" "$want" || rc=1 ;;
+      superseded) echo "boxdesk: $name $have from the repos is newer than the local build $want; left alone (see ${dir#"$REPO"/}/PKGBUILD)" >&2 ;;
+    esac
+  done < <(local_pkgs_state)
+  return $rc
+}
+
 apply() {
   case "${1:-}" in
+    local-pkgs)
+      need_sudo
+      apply_local_pkgs
+      ;;
+    hold)
+      need_sudo
+      ensure_hold
+      ;;
     home)
       home-manager switch --flake "$FLAKE" -b hm-backup
       # The Discord butler's plugin. Installed for the user but left disabled: discord-session
@@ -310,15 +389,9 @@ apply() {
     pkgs)
       need_sudo
       omarchy-snapshot create "boxdesk apply pkgs" >/dev/null 2>&1 || echo "boxdesk: snapshot failed, continuing" >&2
+      apply_local_pkgs
       local build
       build=$(mktemp -d)
-      local name want have state dir
-      while read -r name want have state dir; do
-        case $state in
-          build) build_local_pkg "$dir" "$name" "$want" ;;
-          superseded) echo "boxdesk: $name $have from the repos is newer than the local build $want; left alone (see ${dir#"$REPO"/}/PKGBUILD)" >&2 ;;
-        esac
-      done < <(local_pkgs_state)
       (cd "$META" && BUILDDIR="$build" PKGDEST="$build" SRCDEST="$build" makepkg -si --needed --noconfirm)
       rm -rf "$build"
       mapfile -t aur < <(grep -v -E '^\s*(#|$)' "$AUR_LIST" | awk '{print $1}')
@@ -377,7 +450,7 @@ apply() {
       [[ $(omarchy-default-browser 2>/dev/null) == "$BROWSER_CHOICE" ]] || omarchy-default-browser "$BROWSER_CHOICE"
       echo "boxdesk: restart the browser to pick up the extension"
       ;;
-    *) die "apply home|pkgs|os|private|unlock|browser" ;;
+    *) die "apply home|pkgs|local-pkgs|hold|os|private|unlock|browser" ;;
   esac
 }
 

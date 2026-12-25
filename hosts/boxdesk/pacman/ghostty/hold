@@ -1,0 +1,4 @@
+# Hold Omarchy's packages of these names (pacman IgnorePkg, written by `boxdesk apply pkgs` and
+# omarchy/hooks/pre-refresh-pacman.d), so `omarchy update` never replaces this Arabic build with a
+# release that has none. The next release arrives as this build, ported by
+# .github/workflows/ghostty-rtl-update.yml. Delete this file (and the folder) to go back to stock.

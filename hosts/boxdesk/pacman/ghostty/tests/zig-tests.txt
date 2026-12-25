@@ -1,0 +1,84 @@
+# Names of the unit tests the RTL patches add (the Zig 'test "..."' blocks). PKGBUILD's check()
+# fails if any is missing from the patched source, so a port can't drop one quietly.
+allocation failure safety: computeIsolatingRunSequences pop path
+allocation failure safety: getParEmbeddingLevels
+allocation failure safety: reorderLine empty input
+BidiCharacterTest.txt conformance harness
+bidi class lookups
+BidiTest.txt conformance harness
+conformance regression: BidiCharacter sample 1
+conformance regression: BidiCharacter sample 4
+conformance regression: EN ES ES EN in rtl
+conformance regression: explicit controls do not perturb ordering (sample 1)
+conformance regression: explicit controls with brackets in RTL (sample 6)
+conformance regression: R ON RLE B in ltr keeps ON at level 0
+deterministic output
+empty input
+end-to-end: LTR with trailing digits after RTL word
+end-to-end: mixed LTR + RTL
+end-to-end: pure LTR
+end-to-end: pure RTL
+end-to-end: RTL letters around digits keep number run order
+end-to-end: RTL letter space digits reorder visually
+explicit levels: LRE/RLE
+fast path: allocation-free pre-scan preserves auto_rtl fallback semantics
+forced LTR direction ignores strong RTL
+forced RTL direction ignores strong LTR
+level bounds
+level helpers
+logToVisScratch matches owned API and reuses capacity
+memory leak check
+memory leak: repeated alloc/dealloc
+mirroring lookups
+needsBidi agrees with UAX #9 for rows without RTL content
+needsBidi detects RTL content
+numbers in RTL context
+P2-P3: paragraph direction detection
+parity is external to dependency graph
+public helper: hasStrongRtl detects R and AL only
+regression: BD16 overflow keeps expected conformance behavior
+regression: explicit overflow counters handle long explicit runs
+regression: isolate stack capacity allows seed and first isolate sequence
+remove bidi marks
+removeBidiMarks
+reorderLineScratch matches owned API and reuses capacity
+reorder mixed LTR-RTL
+reorder pure LTR
+reorder pure RTL
+reorder round-trip: v_to_l and l_to_v are inverses
+reorder visual only
+reorder visual only scratch reuse
+scratch view API matches default API and reuses capacity
+scratch view matches default API
+shape arabic end tanween no overlap
+shape arabic end tashkeel no overlap
+shape arabic keeps joining across non-font style changes
+shape arabic keeps joining across style changes
+shape arabic multiword end tashkeel stays anchored
+shape arabic RTL
+shape arabic tanween stays on hamza before space
+shape arabic with tashkeel at EOL
+shape arabic with tashkeel on middle letters
+shape Bengali sentence in mixed-direction line keeps base clusters anchored
+shape Bengali sentence keeps base clusters anchored
+shape digits between RTL split into LTR run
+shape hebrew RTL
+shape LTR neutral RTL splits and sets direction
+shape LTR then RTL splits at direction boundary
+single character
+spec target: N0 does not pair across disjoint IRS at same isolate level
+spec target: N0 ignores strong text from nested isolate inside bracket span
+stubs return NotImplemented
+visual layout empty auto_rtl uses resolved RTL base level
+visual layout empty input
+visual layout mixed LTR and RTL with neutrals
+visual layout pure LTR
+visual layout pure RTL
+visual layout respects base_dir option
+visual layout RTL plus Arabic digits and spaces
+visual layout RTL word punctuation LTR word
+visual layout scratch leak test many calls then deinit
+visual runs pure LTR
+visual runs reconstruct reorder v_to_l map
+visualRunsScratch matches owned API and reuses capacity
+visual runs split embedded LTR digits inside RTL

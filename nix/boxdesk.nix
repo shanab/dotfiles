@@ -39,6 +39,8 @@ in
     "omarchy/shell.json".source = link "omarchy/omarchy/shell.json";
     "omarchy/extensions/omarchy-menu.jsonc".source = link "omarchy/omarchy/extensions/omarchy-menu.jsonc";
     "omarchy/hooks/post-update.d/50-boxdesk-status".source = link "omarchy/omarchy/hooks/post-update.d/50-boxdesk-status";
+    "omarchy/hooks/post-update.d/40-boxdesk-local-pkgs".source = link "omarchy/omarchy/hooks/post-update.d/40-boxdesk-local-pkgs";
+    "omarchy/hooks/pre-refresh-pacman.d/50-boxdesk-hold".source = link "omarchy/omarchy/hooks/pre-refresh-pacman.d/50-boxdesk-hold";
     "foot/foot.ini".source = link "omarchy/foot/foot.ini";
     # The Mac's prompt (omarchy/zshrc sets STARSHIP_CONFIG); Omarchy's stays at ~/.config/starship.toml.
     "starship/starship.toml".source = link "starship/starship.toml";

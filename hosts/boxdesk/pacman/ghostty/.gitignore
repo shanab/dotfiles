@@ -1,0 +1,8 @@
+# Build and test output (ci/build.sh, ci/local-check.sh, makepkg)
+src/
+pkg/
+*.pkg.tar.zst
+*.tar.gz
+*.tar.xz
+SHA256SUMS
+render-test/

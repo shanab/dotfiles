@@ -1,67 +1,158 @@
-# Builds boxdesk's Ghostty with Arabic/RTL support (hosts/boxdesk/pacman/ghostty) and publishes the
-# packages as a GitHub release, tag ghostty-<pkgver>-<pkgrel>. `boxdesk apply pkgs` downloads and
-# installs them: compiling Ghostty needs more memory than boxdesk can spare (it once ran out).
-# Runs when the PKGBUILD folder changes; a version that already has a release is skipped.
+# Builds boxdesk's Ghostty with Arabic/RTL support (hosts/boxdesk/pacman/ghostty), tests it and
+# publishes the packages as a GitHub release, tag ghostty-<pkgver>-<pkgrel>, which `boxdesk apply
+# pkgs` (and `omarchy update`) install: compiling Ghostty needs more memory than boxdesk can spare.
+#
+# Tests, all of which must pass before anything is released:
+#   - check() in the PKGBUILD: every RTL unit test still exists, then the whole upstream test suite;
+#   - the Arabic render test (tests/): the built Ghostty draws Arabic joined and right to left in a
+#     headless X server, and stock Ghostty must fail the same test.
+#
+# Runs on a push to main and on pull requests that touch the package, by hand, and from
+# ghostty-rtl-update.yml (workflow_call, with the branch to build and whether to release).
+# A version that already has a release is not built again: bump pkgrel for a rebuild.
 name: ghostty-rtl
 
 on:
   push:
     branches: [main]
     paths: ['hosts/boxdesk/pacman/ghostty/**', '.github/workflows/ghostty-rtl.yml']
+  pull_request:
+    paths: ['hosts/boxdesk/pacman/ghostty/**', '.github/workflows/ghostty-rtl.yml']
   workflow_dispatch:
+  workflow_call:
+    inputs:
+      ref:
+        description: Branch or commit to build
+        type: string
+        required: true
+      release:
+        description: Publish the release when every test passes
+        type: boolean
+        default: false
+      artifacts:
+        description: Suffix for this run's artifact names (two calls in one run must differ)
+        type: string
+        default: ''
 
 permissions:
   contents: write
 
+env:
+  PKG: hosts/boxdesk/pacman/ghostty
+
 jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      ref: ${{ steps.v.outputs.ref }}
+      tag: ${{ steps.v.outputs.tag }}
+      release: ${{ steps.v.outputs.release }}
+      build: ${{ steps.v.outputs.build }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ inputs.ref || github.sha }}
+      - id: v
+        env:
+          GH_TOKEN: ${{ github.token }}
+          IN_REF: ${{ inputs.ref }}
+          IN_RELEASE: ${{ inputs.release }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          ref=$(git rev-parse HEAD)
+          ver=$(sed -nE 's/^pkgver=([^ #]*).*/\1/p' "$PKG/PKGBUILD")
+          rel=$(sed -nE 's/^pkgrel=([^ #]*).*/\1/p' "$PKG/PKGBUILD")
+          tag="ghostty-$ver-$rel"
+          release=false
+          if [[ $IN_RELEASE == true ]] ||
+             [[ $EVENT =~ ^(push|workflow_dispatch)$ && $GITHUB_REF == refs/heads/main && -z $IN_REF ]]; then
+            release=true
+          fi
+          build=true
+          if [[ $release == true ]] && gh release view "$tag" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            echo "$tag is already released"; build=false; release=false
+          fi
+          printf 'ref=%s\ntag=%s\nrelease=%s\nbuild=%s\n' "$ref" "$tag" "$release" "$build" | tee -a "$GITHUB_OUTPUT"
+
   build:
+    needs: version
+    if: needs.version.outputs.build == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
-    defaults:
-      run:
-        shell: bash
+    timeout-minutes: 90
     steps:
-      - name: Tools and a build user (makepkg refuses root)
-        run: |
-          pacman -Syu --noconfirm --needed git github-cli
-          useradd -m builder
-          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
-
       - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+      - name: Build and unit tests
+        shell: bash
+        run: bash "$PKG/ci/build.sh"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: packages${{ inputs.artifacts }}
+          path: |
+            ${{ env.PKG }}/*.pkg.tar.zst
+            ${{ env.PKG }}/SHA256SUMS
+          retention-days: 14
 
-      - name: Version
-        id: v
-        working-directory: hosts/boxdesk/pacman/ghostty
+  test:
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: ${{ needs.version.outputs.ref }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages${{ inputs.artifacts }}
+          path: ${{ env.PKG }}
+      - name: Arabic render test (stock must fail, this build must pass)
+        shell: bash
         run: |
-          chown -R builder . && info=$(su builder -c 'makepkg --printsrcinfo')
-          ver=$(awk -F' = ' '$1 == "\tpkgver" {print $2}' <<<"$info")
-          rel=$(awk -F' = ' '$1 == "\tpkgrel" {print $2}' <<<"$info")
-          echo "tag=ghostty-$ver-$rel" >>"$GITHUB_OUTPUT"
-
-      - name: Already released?
-        id: have
-        env:
-          GH_TOKEN: ${{ github.token }}
+          bash "$PKG/ci/test.sh" "$RUNNER_TEMP/render"
+          cp "$RUNNER_TEMP/render/rtl/screen.png" "$RUNNER_TEMP/render/arabic-render-test.png"
+          cp "$RUNNER_TEMP/render/rtl/report.txt" "$RUNNER_TEMP/render/arabic-render-test.txt"
+      - name: Summary
+        if: always()
+        shell: bash
         run: |
-          git config --global --add safe.directory "$GITHUB_WORKSPACE"
-          if gh release view "${{ steps.v.outputs.tag }}" -R "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            echo "skip=true" >>"$GITHUB_OUTPUT"; echo "${{ steps.v.outputs.tag }} is already released"
-          fi
+          for side in rtl stock; do
+            f="$RUNNER_TEMP/render/$side/report.txt"
+            [[ -f $f ]] && { echo "### Arabic render test: $side"; echo '```'; cat "$f"; echo '```'; } >>"$GITHUB_STEP_SUMMARY"
+          done
+          true
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: render-test${{ inputs.artifacts }}
+          path: ${{ runner.temp }}/render
+          retention-days: 30
 
-      - name: Build
-        if: steps.have.outputs.skip != 'true'
-        working-directory: hosts/boxdesk/pacman/ghostty
-        run: |
-          su builder -c 'makepkg -s --noconfirm'
-          sha256sum *.pkg.tar.zst | tee SHA256SUMS
-
+  release:
+    needs: [version, build, test]
+    if: needs.version.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: packages${{ inputs.artifacts }}
+          path: pkgs
+      - uses: actions/download-artifact@v4
+        with:
+          name: render-test${{ inputs.artifacts }}
+          path: render
       - name: Release
-        if: steps.have.outputs.skip != 'true'
-        working-directory: hosts/boxdesk/pacman/ghostty
         env:
           GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.version.outputs.tag }}
+          REF: ${{ needs.version.outputs.ref }}
         run: |
-          gh release create "${{ steps.v.outputs.tag }}" -R "$GITHUB_REPOSITORY" \
-            --title "${{ steps.v.outputs.tag }}" --target "$GITHUB_SHA" \
-            --notes "Ghostty with Arabic/RTL support for boxdesk, built from hosts/boxdesk/pacman/ghostty at $GITHUB_SHA. Installed by \`boxdesk apply pkgs\`." \
-            *.pkg.tar.zst SHA256SUMS
+          {
+            echo "Ghostty with Arabic/RTL support for boxdesk, built from hosts/boxdesk/pacman/ghostty at $REF."
+            echo "Installed by \`omarchy update\` (or \`boxdesk apply pkgs\`). Every upstream unit test and the Arabic render test passed:"
+            echo; echo '```'; cat render/arabic-render-test.txt; echo '```'
+          } >notes.md
+          gh release create "$TAG" -R "$GITHUB_REPOSITORY" --title "$TAG" --target "$REF" --notes-file notes.md \
+            pkgs/*.pkg.tar.zst pkgs/SHA256SUMS render/arabic-render-test.png

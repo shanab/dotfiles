@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# After `omarchy update`'s packages: install the local builds the dotfiles declare (such as Ghostty
+# with Arabic support, hosts/boxdesk/pacman/ghostty) and keep pacman's hold on the stock packages.
+# A new Ghostty release arrives this way once GitHub Actions has ported, built and tested it.
+# Pulls the dotfiles first (fast-forward only, when the checkout is on main with no local changes).
+# Runs before 50-boxdesk-status, so the saved status shows the result. Managed in ~/src/dotfiles/omarchy.
+repo="$HOME/src/dotfiles"
+if [[ $(git -C "$repo" branch --show-current 2>/dev/null) == main && -z $(git -C "$repo" status --porcelain 2>/dev/null) ]]; then
+  git -C "$repo" pull --ff-only --quiet 2>/dev/null ||
+    echo "boxdesk: couldn't fast-forward ~/src/dotfiles; using it as checked out" >&2
+else
+  echo "boxdesk: ~/src/dotfiles has local changes or isn't on main; not pulled" >&2
+fi
+"$HOME/.local/bin/boxdesk" apply local-pkgs ||
+  echo "boxdesk: local packages not installed (see above); retry with 'boxdesk apply local-pkgs'" >&2
+exit 0

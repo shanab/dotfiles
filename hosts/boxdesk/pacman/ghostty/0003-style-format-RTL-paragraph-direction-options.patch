@@ -1,0 +1,36 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Parsa Radfar <parsa.plus@gmail.com>
+Date: Sat, 28 Nov 2026 22:24:54 +0330
+Subject: [PATCH 3/5] style: format RTL paragraph direction options
+
+Apply zig fmt to the existing bidi-direction switch; no behavior change.
+
+Prepared with OpenAI Codex.
+
+diff --git a/src/font/shaper/run.zig b/src/font/shaper/run.zig
+index 208122f0c..af9501bca 100644
+--- a/src/font/shaper/run.zig
++++ b/src/font/shaper/run.zig
+@@ -446,13 +446,15 @@ pub const RunIterator = struct {
+             alloc,
+             &scratch.layout,
+             codepoints,
+-            .{ .base_dir = switch (self.opts.bidi_direction) {
+-                // Take the direction from the first strong letter (UAX #9
+-                // P2), so a Farsi sentence keeps its trailing punctuation at
+-                // its end; text with no strong letter stays LTR.
+-                .auto => .auto_ltr,
+-                .ltr => .ltr,
+-            } },
++            .{
++                .base_dir = switch (self.opts.bidi_direction) {
++                    // Take the direction from the first strong letter (UAX #9
++                    // P2), so a Farsi sentence keeps its trailing punctuation at
++                    // its end; text with no strong letter stays LTR.
++                    .auto => .auto_ltr,
++                    .ltr => .ltr,
++                },
++            },
+         );
+         try scratch.runs.ensureUnusedCapacity(alloc, layout.runs.len);
+         for (layout.runs) |run| {
