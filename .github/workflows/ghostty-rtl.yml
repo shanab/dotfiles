@@ -17,17 +17,23 @@ jobs:
   build:
     runs-on: ubuntu-latest
     container: archlinux:base-devel
+    defaults:
+      run:
+        shell: bash
     steps:
-      - name: Tools
-        run: pacman -Syu --noconfirm --needed git github-cli
+      - name: Tools and a build user (makepkg refuses root)
+        run: |
+          pacman -Syu --noconfirm --needed git github-cli
+          useradd -m builder
+          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
 
       - name: Version
         id: v
         working-directory: hosts/boxdesk/pacman/ghostty
         run: |
-          chown -R nobody . && info=$(su nobody -s /bin/bash -c 'makepkg --printsrcinfo')
+          chown -R builder . && info=$(su builder -c 'makepkg --printsrcinfo')
           ver=$(awk -F' = ' '$1 == "\tpkgver" {print $2}' <<<"$info")
           rel=$(awk -F' = ' '$1 == "\tpkgrel" {print $2}' <<<"$info")
           echo "tag=ghostty-$ver-$rel" >>"$GITHUB_OUTPUT"
@@ -46,9 +52,6 @@ jobs:
         if: steps.have.outputs.skip != 'true'
         working-directory: hosts/boxdesk/pacman/ghostty
         run: |
-          useradd -m builder
-          echo 'builder ALL=(ALL) NOPASSWD: ALL' >/etc/sudoers.d/builder
-          chown -R builder .
           su builder -c 'makepkg -s --noconfirm'
           sha256sum *.pkg.tar.zst | tee SHA256SUMS
 
