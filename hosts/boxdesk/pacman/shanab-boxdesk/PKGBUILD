@@ -18,7 +18,7 @@
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=14
+pkgrel=15
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -39,6 +39,7 @@ depends=(
   tailscale        # the phone (Herdr app, SSH) reaches boxdesk; `boxdesk apply pkgs` enables tailscaled (homelab docs/boxdesk-consolidation-spec.md)
   herdr-core       # hc: the always-on Claude terminals (boxdesk-agents.service, nix/boxdesk/agents.nix) and the Herdr app's runtime
   bun              # runtime of the Claude Discord plugin (discord@claude-plugins-official) for the butler (nix/boxdesk/discord.nix)
+  gocryptfs        # the encrypted folder for the LastPass-to-Proton move (~/src/ai/proton); fuse3 comes with it. Temporary
   minecraft-launcher # Ahmed's; installed by hand before 2026-12-15, declared that day (Omarchy repo)
 )
 source=('shanab-boxdesk.sysusers' 'obsidian-web-clipper.json')
