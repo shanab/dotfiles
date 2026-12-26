@@ -1,2 +1,3 @@
 # AUR packages on boxdesk, one per line with a reason. Installed with `yay -S --needed`.
 proton-pass-cli-bin # Proton Pass CLI (pass-cli), Proton's release binary from github.com/protonpass/pass-cli; not the AUR's pass-cli. For the move to Proton Pass (~/src/ai/proton)
+proton-pass-bin # Proton Pass Linux app: Proton's own .deb from proton.me, repackaged (checksum = Proton's version.json). After the move to Proton Pass (~/src/ai/proton)
