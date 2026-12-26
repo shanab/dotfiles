@@ -8,6 +8,8 @@
     # At most 2 GB in total: 1.5 GB of memory and 0.5 GB of swap, for Hermes and every program it starts.
     MemoryMax=1536M
     MemorySwapMax=512M
+    # Outside app.slice: systemd-oomd watches that slice's memory pressure and may close anything in it, Herdr included.
+    Slice=background.slice
     # One killed command doesn't take the service down.
     OOMPolicy=continue
     NoNewPrivileges=yes
