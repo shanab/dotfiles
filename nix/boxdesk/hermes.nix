@@ -3,6 +3,10 @@
 { config, ... }:
 
 {
+  # Puts Hermes' phone page on the tailnet (Serve, port 8443); the owner runs it once with sudo.
+  home.file.".local/bin/hermes-tailscale-serve".source = config.lib.file.mkOutOfStoreSymlink
+    "${config.home.homeDirectory}/src/dotfiles/hosts/boxdesk/bin/hermes-tailscale-serve";
+
   xdg.configFile."systemd/user/hermes-gateway.service.d/10-limits.conf".text = ''
     [Service]
     # At most 2 GB in total: 1.5 GB of memory and 0.5 GB of swap, for Hermes and every program it starts.

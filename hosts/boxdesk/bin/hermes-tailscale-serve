@@ -1,0 +1,22 @@
+#!/bin/sh
+# Points this machine's tailnet HTTPS port 8443 at Hermes' phone page (127.0.0.1:9120), next to the
+# command center on 443 (cc-tailscale-serve), which this leaves as it is. Tailnet only: this uses
+# Serve, never Funnel. Needs sudo; the owner runs it once by hand, after setting the page's password.
+# Serve keeps the setting across reboots. To undo it: sudo tailscale serve --https=8443 off
+set -eu
+
+# Only a page that answers and asks for sign-in goes on the tailnet.
+status=$(curl -s -m 3 http://127.0.0.1:9120/api/status || true)
+if [ -z "$status" ]; then
+  echo "Hermes' page is not answering on 127.0.0.1:9120; nothing changed." >&2
+  exit 1
+fi
+# The JSON value true itself, not the text "true".
+auth=$(printf '%s' "$status" | jq -c 'if type == "object" then .auth_required else "not an object" end' 2>/dev/null || echo "not JSON")
+if [ "$auth" != "true" ]; then
+  echo "Hermes' page doesn't ask for sign-in (auth_required: $auth); set its password first. Nothing changed." >&2
+  exit 1
+fi
+
+sudo tailscale serve --bg --https=8443 http://127.0.0.1:9120
+tailscale serve status
