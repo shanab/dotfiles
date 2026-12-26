@@ -1,0 +1,337 @@
+#!/usr/bin/env python3
+"""boxbox-room: how much memory, processor and disk boxbox (the Proxmox host) and boxdesk have left.
+
+  boxbox-room           a few plain lines
+  boxbox-room --json    the same, for programs
+  boxbox-room --watch   for the hourly timer: one notice through boxdesk-notify when something is
+                        short, and nothing again until it has recovered and gets short again
+
+Short means: boxbox available memory under 2 GB, boxbox swap used over 1 GB, boxbox processor over
+80% on average for the last hour, local-lvm over 85% used, or boxdesk available memory under 1 GB.
+If boxbox can't be read for 3 hours, that is said once too. GB here are GiB (2^30 bytes).
+
+Read-only: one `ssh boxbox` per run (free, qm list, pvesm status, pvesh rrddata); nothing on boxbox
+is changed. State for the "only once" rule: $XDG_STATE_HOME/boxbox-room/state.json.
+Linked and timed by nix/boxdesk/boxbox-room.nix.
+
+Environment (mostly for tests): BOXBOX_ROOM_SSH (the ssh command, split like a shell would),
+BOXBOX_ROOM_NOTIFY (the notify command, called with TITLE MESSAGE; default boxdesk-notify),
+BOXBOX_ROOM_MEMINFO (boxdesk's meminfo file).
+"""
+import json
+import os
+import pathlib
+import shlex
+import subprocess
+import sys
+import tempfile
+import time
+
+GB = 1024 ** 3
+POOL = "local-lvm"
+
+# The thresholds from the owner's brief.
+BOXBOX_MEM_MIN = 2 * GB
+BOXBOX_SWAP_MAX = 1 * GB
+BOXBOX_CPU_MAX = 0.80
+POOL_USED_MAX = 85.0
+BOXDESK_MEM_MIN = 1 * GB
+UNREADABLE_AFTER = 3 * 3600
+
+SSH = "ssh -o ConnectTimeout=10 -o BatchMode=yes boxbox"
+SSH_TIMEOUT = 60
+# One ssh call; sections are marked so one failing command doesn't hide the others.
+REMOTE = r"""
+echo @@free; free -b
+echo @@qm; qm list
+echo @@pvesm; pvesm status 2>/dev/null
+n=$(hostname)
+echo @@hour; pvesh get /nodes/$n/rrddata --timeframe hour --cf AVERAGE --output-format json
+echo
+echo @@week; pvesh get /nodes/$n/rrddata --timeframe week --cf AVERAGE --output-format json
+echo
+"""
+
+
+class Unreadable(Exception):
+    """boxbox couldn't be read or its answer couldn't be understood."""
+
+
+# --- collecting ---------------------------------------------------------------------------------
+
+def sections(text):
+    out, name = {}, None
+    for line in text.splitlines():
+        if line.startswith("@@"):
+            name = line[2:].strip()
+            out[name] = []
+        elif name:
+            out[name].append(line)
+    return {k: "\n".join(v).strip() for k, v in out.items()}
+
+
+def parse_free(text):
+    mem = swap = None
+    for line in text.splitlines():
+        parts = line.split()
+        if parts and parts[0] == "Mem:" and len(parts) >= 7:
+            mem = {"total": int(parts[1]), "available": int(parts[6])}
+        elif parts and parts[0] == "Swap:" and len(parts) >= 3:
+            swap = {"total": int(parts[1]), "used": int(parts[2])}
+    if mem is None:
+        raise Unreadable("no memory line in free's output")
+    return mem, swap or {"total": 0, "used": 0}
+
+
+def parse_qm(text):
+    vms = []
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) < 4 or not parts[0].isdigit():
+            continue  # the header and anything else
+        try:
+            memory = int(float(parts[3])) * 1024 * 1024
+        except ValueError:
+            continue
+        vms.append({"id": int(parts[0]), "name": parts[1], "status": parts[2], "memory": memory})
+    return vms
+
+
+def parse_pvesm(text, pool=POOL):
+    for line in text.splitlines():
+        parts = line.split()
+        if len(parts) >= 6 and parts[0] == pool:
+            try:
+                total, used = int(parts[3]) * 1024, int(parts[4]) * 1024
+            except ValueError:
+                return None
+            percent = used / total * 100 if total else 0.0
+            return {"name": pool, "status": parts[2], "total": total, "used": used,
+                    "used_percent": round(percent, 1)}
+    return None
+
+
+def cpu_values(text):
+    try:
+        points = json.loads(text or "[]")
+    except ValueError:
+        return []
+    return [p["cpu"] for p in points if isinstance(p, dict) and isinstance(p.get("cpu"), (int, float))]
+
+
+def parse_boxbox(text):
+    parts = sections(text)
+    if "free" not in parts:
+        raise Unreadable("boxbox's answer is incomplete")
+    mem, swap = parse_free(parts["free"])
+    hour, week = cpu_values(parts.get("hour", "")), cpu_values(parts.get("week", ""))
+    return {
+        "memory": mem,
+        "swap": swap,
+        "cpu": {"hour_average": sum(hour) / len(hour) if hour else None,
+                "week_highest": max(week) if week else None},
+        "pool": parse_pvesm(parts.get("pvesm", "")),
+        "vms": parse_qm(parts.get("qm", "")),
+    }
+
+
+def read_boxbox():
+    command = shlex.split(os.environ.get("BOXBOX_ROOM_SSH", SSH))
+    try:
+        result = subprocess.run(command + [REMOTE], capture_output=True, text=True,
+                                timeout=SSH_TIMEOUT, check=False)
+    except subprocess.TimeoutExpired:
+        raise Unreadable("ssh boxbox timed out") from None
+    except OSError as exc:
+        raise Unreadable(f"can't run ssh: {exc.strerror}") from None
+    if result.returncode == 255 or "@@free" not in result.stdout:
+        raise Unreadable(f"ssh boxbox failed (exit {result.returncode})")
+    return parse_boxbox(result.stdout)
+
+
+def parse_meminfo(text):
+    values = {}
+    for line in text.splitlines():
+        key, _, rest = line.partition(":")
+        fields = rest.split()
+        if fields and fields[0].isdigit():
+            values[key.strip()] = int(fields[0]) * 1024
+    return {
+        "memory": {"total": values.get("MemTotal", 0), "available": values.get("MemAvailable", 0)},
+        "swap": {"total": values.get("SwapTotal", 0),
+                 "used": values.get("SwapTotal", 0) - values.get("SwapFree", 0)},
+    }
+
+
+def read_boxdesk():
+    return parse_meminfo(pathlib.Path(os.environ.get("BOXBOX_ROOM_MEMINFO", "/proc/meminfo")).read_text())
+
+
+def collect(read_boxbox=read_boxbox, read_boxdesk=read_boxdesk):
+    report = {"boxbox": None, "boxbox_error": None, "boxdesk": read_boxdesk()}
+    try:
+        report["boxbox"] = read_boxbox()
+    except Unreadable as exc:
+        report["boxbox_error"] = str(exc)
+    return report
+
+
+# --- judging ------------------------------------------------------------------------------------
+
+def gb(n):
+    return f"{n / GB:.1f} GB"
+
+
+def shortages(report):
+    """What is short now: {key: plain sentence}. Only from what could be read."""
+    short = {}
+    box = report.get("boxbox")
+    if box:
+        if box["memory"]["available"] < BOXBOX_MEM_MIN:
+            short["boxbox-memory"] = (f"boxbox has only {gb(box['memory']['available'])} of memory "
+                                      f"available (the line is 2 GB).")
+        if box["swap"]["used"] > BOXBOX_SWAP_MAX:
+            short["boxbox-swap"] = f"boxbox uses {gb(box['swap']['used'])} of swap (the line is 1 GB)."
+        hour = box["cpu"]["hour_average"]
+        if hour is not None and hour > BOXBOX_CPU_MAX:
+            short["boxbox-cpu"] = (f"boxbox's processor was {hour * 100:.0f}% busy on average over the "
+                                   f"last hour (the line is 80%).")
+        pool = box.get("pool")
+        if pool and pool["used_percent"] > POOL_USED_MAX:
+            short["boxbox-disk"] = (f"boxbox's disk pool {pool['name']} is {pool['used_percent']:.0f}% "
+                                    f"full (the line is 85%).")
+    desk = report.get("boxdesk")
+    if desk and desk["memory"]["available"] < BOXDESK_MEM_MIN:
+        short["boxdesk-memory"] = (f"boxdesk has only {gb(desk['memory']['available'])} of memory "
+                                   f"available (the line is 1 GB).")
+    return short
+
+
+# --- the "only once" rule -----------------------------------------------------------------------
+
+def state_path():
+    base = os.environ.get("XDG_STATE_HOME") or str(pathlib.Path.home() / ".local/state")
+    return pathlib.Path(base) / "boxbox-room" / "state.json"
+
+
+def load_state(path):
+    try:
+        state = json.loads(path.read_text())
+        if isinstance(state, dict):
+            return state
+    except (OSError, ValueError):
+        pass
+    return {}
+
+
+def save_state(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=path.parent, prefix=".state.")
+    with os.fdopen(fd, "w") as f:
+        json.dump(state, f, indent=1, sort_keys=True)
+    os.replace(tmp, path)
+
+
+def watch(report, state, now, notify):
+    """Decide what to say, say it, and return the new state.
+
+    Each condition alerts once; a condition that is no longer short is cleared so it can alert
+    again. While boxbox can't be read its earlier conditions are kept as they were (no news is not
+    recovery), and after 3 hours from the last good read (or the first failure, if there never was
+    one) that is said once. If notify fails nothing is marked as said, so the next run tries again.
+    """
+    alerted = set(state.get("alerted", []))
+    new_state = dict(state)
+    short = shortages(report)
+    if report.get("boxbox"):
+        new_state["last_ok"] = now
+        new_state.pop("first_failure", None)
+        alerted.discard("boxbox-unreadable")
+    else:
+        since = state.get("last_ok") or state.get("first_failure")
+        if since is None:
+            since = new_state["first_failure"] = now
+        if now - since >= UNREADABLE_AFTER:
+            hours = (now - since) / 3600
+            short["boxbox-unreadable"] = (f"boxdesk hasn't been able to read boxbox for "
+                                          f"{hours:.0f} hours ({report.get('boxbox_error')}).")
+        # Keep what was said about boxbox: it isn't known to have recovered.
+        short.update({k: None for k in alerted if k.startswith("boxbox-") and k not in short})
+
+    fresh = sorted(k for k in short if k not in alerted and short[k])
+    if fresh:
+        message = "\n".join(short[k] for k in fresh)
+        message += ("\n\n`boxbox-room` on boxdesk shows the whole picture. No more messages about "
+                    "this until it has recovered.")
+        notify("boxbox-room: running short", message)
+    new_state["alerted"] = sorted(k for k in short if k in alerted or k in fresh)
+    return new_state, fresh
+
+
+def run_notify(title, message):
+    command = shlex.split(os.environ.get("BOXBOX_ROOM_NOTIFY", "boxdesk-notify"))
+    subprocess.run(command + [title, message], check=True, timeout=60)
+
+
+# --- showing ------------------------------------------------------------------------------------
+
+def percent(fraction):
+    return "unknown" if fraction is None else f"{fraction * 100:.0f}%"
+
+
+def text_report(report):
+    lines = []
+    box = report["boxbox"]
+    if box:
+        mem, swap, cpu, pool = box["memory"], box["swap"], box["cpu"], box["pool"]
+        lines.append("boxbox")
+        lines.append(f"  memory     {gb(mem['available'])} available of {gb(mem['total'])}; "
+                     f"swap {gb(swap['used'])} used of {gb(swap['total'])}")
+        lines.append(f"  processor  {percent(cpu['hour_average'])} on average in the last hour; "
+                     f"{percent(cpu['week_highest'])} at most this week")
+        if pool:
+            lines.append(f"  disk       {pool['name']} {pool['used_percent']:.0f}% used "
+                         f"({gb(pool['used'])} of {gb(pool['total'])})")
+        else:
+            lines.append(f"  disk       {POOL} not found")
+        running = sum(vm["memory"] for vm in box["vms"] if vm["status"] == "running")
+        lines.append(f"  machines   {gb(running)} of memory given to the running ones")
+        for vm in sorted(box["vms"], key=lambda v: v["id"]):
+            lines.append(f"    {vm['name']:<16} {gb(vm['memory']):>8}  {vm['status']}")
+    else:
+        lines.append(f"boxbox     can't be read: {report['boxbox_error']}")
+    desk = report["boxdesk"]
+    lines.append("boxdesk")
+    lines.append(f"  memory     {gb(desk['memory']['available'])} available of {gb(desk['memory']['total'])}; "
+                 f"swap {gb(desk['swap']['used'])} used of {gb(desk['swap']['total'])}")
+    short = shortages(report)
+    lines.append("")
+    lines.append("Short: " + " ".join(short.values()) if short else "Nothing is short.")
+    return "\n".join(lines)
+
+
+def main(argv):
+    if argv not in ([], ["--json"], ["--watch"]):
+        print(__doc__.split("\n\n")[1], file=sys.stderr)
+        return 2
+    report = collect()
+    if argv == ["--json"]:
+        out = dict(report, short=shortages(report))
+        print(json.dumps(out, indent=2))
+        return 0 if report["boxbox"] else 1
+    if argv == ["--watch"]:
+        path = state_path()
+        state, fresh = watch(report, load_state(path), int(time.time()), run_notify)
+        save_state(path, state)
+        print(f"boxbox-room: {len(fresh)} new notice(s); short now: {', '.join(state['alerted']) or 'nothing'}")
+        return 0
+    print(text_report(report))
+    return 0 if report["boxbox"] else 1
+
+
+if __name__ == "__main__":
+    try:
+        sys.exit(main(sys.argv[1:]))
+    except (subprocess.CalledProcessError, subprocess.TimeoutExpired, OSError) as exc:
+        print(f"boxbox-room: {type(exc).__name__}: {exc}", file=sys.stderr)
+        sys.exit(1)
