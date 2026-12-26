@@ -1,0 +1,48 @@
+#!/usr/bin/env bash
+# Mark a folder under ~/src as trusted by Claude Code, so a session started there skips the
+# "Do you trust the files in this folder?" question. The zsh `claude` function (omarchy/zshrc)
+# runs it before every session; `claude-trust --all` trusts ~/src and every git repo in it.
+#
+# Claude Code has no setting for this. Trust is recorded per folder in ~/.claude.json as
+# projects["<path>"].hasTrustDialogAccepted (code.claude.com/docs/en/permissions), keyed on the
+# git repo's root, or the folder itself outside a repo. Trusting ~/src covers its plain folders
+# but not the repos cloned into it, so each repo needs its own entry.
+#
+# Cost: a trusted repo's hooks and settings run without that question, so only clone code you
+# would run anyway into ~/src. Folders outside ~/src are left alone.
+set -euo pipefail
+
+src=$HOME/src
+conf=$HOME/.claude.json
+
+key_for() { # the path Claude Code keys trust on
+  local dir
+  dir=$(cd "$1" && pwd -P) || return 1
+  git -C "$dir" rev-parse --show-toplevel 2>/dev/null || echo "$dir"
+}
+
+trust() { # paths, already resolved; writes only what is missing
+  [[ -f $conf ]] || { echo "claude-trust: no $conf yet (start claude once)" >&2; return 1; }
+  local missing=() p
+  for p in "$@"; do
+    [[ $p == "$src" || $p == "$src"/* ]] || continue
+    jq -e --arg p "$p" '.projects[$p].hasTrustDialogAccepted == true' "$conf" >/dev/null || missing+=("$p")
+  done
+  ((${#missing[@]})) || return 0
+  local tmp
+  tmp=$(mktemp "$conf.XXXXXX")
+  jq --args '.projects //= {} | reduce $ARGS.positional[] as $p (.;
+      .projects[$p] = ((.projects[$p] // {}) + {hasTrustDialogAccepted: true}))' \
+    "${missing[@]}" <"$conf" >"$tmp"
+  chmod --reference="$conf" "$tmp"
+  mv "$tmp" "$conf"
+  printf 'claude-trust: trusted %s\n' "${missing[@]}" >&2
+}
+
+if [[ ${1:-} == --all ]]; then
+  repos=$(find "$src" -maxdepth 4 -name .git -prune -printf '%h\n' 2>/dev/null)
+  mapfile -t paths < <({ echo "$src"; echo "$repos"; } | grep . | xargs -r -d '\n' realpath | sort -u)
+  trust "${paths[@]}"
+else
+  trust "$(key_for "${1:-.}")"
+fi

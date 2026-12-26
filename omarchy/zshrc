@@ -52,4 +52,7 @@ alias mup='MISE_MINIMUM_RELEASE_AGE=0 mise up'
 # dotfiles checkout; ../linux/zsh/common.zsh is there.
 source "${${(%):-%x}:A:h}/../linux/zsh/common.zsh"
 
+# Claude Code trusts any folder under ~/src without asking (linux/bin/claude-trust).
+claude() { claude-trust 2>/dev/null; command claude "$@"; }
+
 [[ -f ~/.zshrc.private ]] && source ~/.zshrc.private

@@ -20,6 +20,8 @@ in
   home.file.".local/bin/boxdesk".source = link "hosts/boxdesk/bin/boxdesk";
   # Obsidian CLI client (Arch's `obsidian <command>` doesn't reach the running app).
   home.file.".local/bin/obsidian-cli".source = link "linux/bin/obsidian-cli";
+  # Claude Code trusts folders under ~/src without asking (the zsh `claude` function runs it).
+  home.file.".local/bin/claude-trust".source = link "linux/bin/claude-trust";
   # The second brain (CLI, global Claude files, scheduled jobs): ./boxdesk/brain.nix.
 
   # Dotfiles: writable links into the repo. Start from what Omarchy seeded at install.
