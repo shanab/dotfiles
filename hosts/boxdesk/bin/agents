@@ -1,0 +1,483 @@
+#!/usr/bin/env python3
+"""agents: close Claude sessions in Herdr that nobody has used for a day, and wake them again.
+
+Home Manager links it to ~/.local/bin/agents (dotfiles hosts/boxdesk/bin/, nix/boxdesk/agent-sessions.nix).
+
+  agents list                what is open (and for how long unused) and what is parked
+  agents park --idle         park every session unused for more than 24 hours (hourly timer)
+  agents park --idle --dry-run   say what it would do, change nothing
+  agents park NAME           park one session now, however recent (only the owner, from a terminal)
+  agents wake NAME           open a parked session again in its own tab, with its conversation
+
+Parking types /exit, so Claude closes the normal way. The Herdr tab stays, and the conversation
+stays in ~/.claude/projects. A session is left alone when it is in KEEP, busy, waiting for an
+answer, running a job, holding a scheduled task, or has text typed but not sent; and when any of
+that can't be read.
+
+Waking is by session ID, never `claude -c`, which takes the newest conversation in the folder.
+Only the owner (a terminal) and the sessions in WAKERS may wake. That prevents accidents; it is no
+security boundary, since every session runs as the same user. Waking only opens the session: the
+waker then sends its message the usual way (SendMessage), so it arrives marked as coming from
+another session and not as if the owner had typed it.
+"""
+import argparse
+import contextlib
+import datetime
+import fcntl
+import glob
+import json
+import os
+import pathlib
+import re
+import subprocess
+import sys
+import time
+
+IDLE_HOURS = 24
+KEEP = {"brain", "dotfiles", "homelab", "discord"}  # never closed by the timer
+WAKERS = {"brain": "*"}  # session name -> "*" or the set of names it may wake
+
+HOME = pathlib.Path.home()
+STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "agents"
+PROJECTS = HOME / ".claude/projects"
+SHELLS = {"zsh", "bash", "sh", "fish"}
+STARTUP_SECONDS = 60  # children this young when Claude started are its helper servers, not jobs
+CRON_DAYS = 7  # Claude's scheduled tasks end by themselves after 7 days
+
+
+class HerdrError(Exception):
+    pass
+
+
+def herdr(*args, timeout=90):
+    """Run a herdr command and return its `result`."""
+    p = subprocess.run(["herdr", *args], capture_output=True, text=True, timeout=timeout)
+    raw = p.stdout.strip() or p.stderr.strip()
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        raise HerdrError(raw[:300] or f"herdr {args[0]} failed ({p.returncode})") from None
+    if "error" in data:
+        raise HerdrError(f"{data['error'].get('code')}: {data['error'].get('message')}")
+    return data["result"]
+
+
+def herdr_running():
+    p = subprocess.run(["herdr", "status", "server"], capture_output=True, text=True, timeout=20)
+    return "status: running" in p.stdout.splitlines()
+
+
+# --- what a session is and how long it has been unused ---------------------------------------
+
+def claude_agents():
+    labels = {}
+    out = []
+    for a in herdr("agent", "list")["agents"]:
+        if a.get("agent") != "claude":
+            continue
+        ws = a["workspace_id"]
+        if ws not in labels:
+            labels[ws] = {t["tab_id"]: t.get("label") for t in herdr("tab", "list", "--workspace", ws)["tabs"]}
+        ref = a.get("agent_session") or {}
+        out.append({
+            "name": a.get("name"), "pane": a["pane_id"], "tab": a["tab_id"], "workspace": ws,
+            "label": labels[ws].get(a["tab_id"]), "status": a["agent_status"], "cwd": a["cwd"],
+            "focused": bool(a.get("focused")),
+            "session": ref.get("value") if ref.get("kind") == "id" else None,
+        })
+    return out
+
+
+def names_of(a):
+    return {n for n in (a["name"], a["label"], os.path.basename(a["cwd"])) if n}
+
+
+def display(a):
+    return a["name"] or a["label"] or os.path.basename(a["cwd"])
+
+
+def transcript(session):
+    found = glob.glob(str(PROJECTS / "*" / f"{glob.escape(session)}.jsonl")) if session else []
+    return found[0] if len(found) == 1 else None
+
+
+def parse_time(text):
+    return datetime.datetime.fromisoformat(text.replace("Z", "+00:00")).timestamp()
+
+
+def last_used(path, tail=8_000_000):
+    """Time of the last message, or None. Not the file's date: Claude rewrites that without any use."""
+    newest = None
+    with open(path, "rb") as f:
+        size = os.fstat(f.fileno()).st_size
+        f.seek(max(0, size - tail))
+        lines = f.read().splitlines()
+    for line in lines[1:] if size > tail else lines:
+        try:
+            d = json.loads(line)
+            if d.get("type") in ("user", "assistant") and d.get("timestamp"):
+                t = parse_time(d["timestamp"])
+                newest = t if newest is None else max(newest, t)
+        except (ValueError, AttributeError):
+            continue
+    if newest is not None:  # subagents still writing count as use
+        for sub in glob.glob(os.path.join(glob.escape(path[: -len(".jsonl")]), "subagents", "**", "*.jsonl"), recursive=True):
+            newest = max(newest, os.path.getmtime(sub))
+    return newest
+
+
+def has_schedule(path, now):
+    """A CronCreate call in the last CRON_DAYS. Whether it was deleted since isn't worked out."""
+    call = re.compile(rb'"name":\s*"CronCreate"')
+    with open(path, "rb") as f:
+        for line in f:
+            if call.search(line):
+                try:
+                    if parse_time(json.loads(line)["timestamp"]) > now - CRON_DAYS * 86400:
+                        return True
+                except (ValueError, KeyError, TypeError):
+                    return True
+    return False
+
+
+# --- processes ---------------------------------------------------------------------------------
+
+def proc_table():
+    """pid -> (parent, name, state, start in seconds since boot)"""
+    tick = os.sysconf("SC_CLK_TCK")
+    table = {}
+    for p in filter(str.isdigit, os.listdir("/proc")):
+        try:
+            s = pathlib.Path(f"/proc/{p}/stat").read_text()
+        except OSError:
+            continue
+        end = s.rindex(")")
+        f = s[end + 2:].split()
+        table[int(p)] = (int(f[1]), s[s.index("(") + 1:end], f[0], int(f[19]) / tick)
+    return table
+
+
+def foreground(pane):
+    return herdr("pane", "process-info", "--pane", pane)["process_info"].get("foreground_processes") or []
+
+
+def claude_pid(pane):
+    pids = [p["pid"] for p in foreground(pane) if p.get("name") == "claude"]
+    return pids[0] if len(pids) == 1 else None
+
+
+def jobs(pid, table):
+    """Names of what Claude started after its own start-up and is still running."""
+    start = table[pid][3]
+    kids = {}
+    for p, (parent, *_rest) in table.items():
+        kids.setdefault(parent, []).append(p)
+    found, todo = [], list(kids.get(pid, []))
+    while todo:
+        p = todo.pop()
+        _, name, state, began = table[p]
+        if state == "Z":
+            continue
+        if began - start > STARTUP_SECONDS:
+            found.append(name)
+        todo += kids.get(p, [])
+    return found
+
+
+# --- the prompt line -----------------------------------------------------------------------------
+
+def unsent_text(screen):
+    """What is typed after the last ❯, without Claude's dimmed suggestion. None: no prompt seen."""
+    lines = [l for l in screen.splitlines() if "❯" in l]
+    if not lines:
+        return None
+    dim = inverse = False
+    typed, saw_dim = [], False
+    seen = False
+    for part in re.split(r"(\x1b\[[0-9;:]*m)", lines[-1]):
+        m = re.fullmatch(r"\x1b\[([0-9;:]*)m", part)
+        if m:
+            codes = m.group(1).split(";")
+            i = 0
+            while i < len(codes):
+                c = codes[i] or "0"
+                if c in ("38", "48"):  # a colour: skip its arguments, which can be a 2 or a 7
+                    i += 5 if codes[i + 1:i + 2] == ["2"] else 3
+                    continue
+                if c == "0":
+                    dim = inverse = False
+                elif c == "2":
+                    dim = True
+                elif c == "22":
+                    dim = False
+                elif c == "7":
+                    inverse = True
+                elif c == "27":
+                    inverse = False
+                i += 1
+            continue
+        part = re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", part)
+        for ch in part:
+            if not seen:
+                seen = ch == "❯"
+            elif dim:
+                saw_dim = saw_dim or not ch.isspace()
+            elif not ch.isspace():
+                typed.append((ch, inverse))
+    if saw_dim and len(typed) == 1 and typed[0][1]:  # the cursor, on a suggestion's first letter
+        return ""
+    return "".join(c for c, _ in typed)
+
+
+def screen(pane, lines=60):
+    p = subprocess.run(["herdr", "pane", "read", pane, "--source", "visible", "--format", "ansi", "--lines", str(lines)],
+                       capture_output=True, text=True, timeout=30)
+    return p.stdout
+
+
+# --- parked sessions -------------------------------------------------------------------------------
+
+@contextlib.contextmanager
+def parked_file():
+    """The parked sessions, locked: name -> record. Saved when the block ends, also after an error."""
+    STATE.mkdir(parents=True, exist_ok=True, mode=0o700)
+    with open(STATE / "lock", "w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = STATE / "parked.json"
+        data = json.loads(path.read_text()) if path.exists() else {}
+        before = json.dumps(data, sort_keys=True)
+        try:
+            yield data
+        finally:
+            if json.dumps(data, sort_keys=True) != before:
+                tmp = path.with_suffix(".tmp")
+                tmp.write_text(json.dumps(data, indent=2, sort_keys=True) + "\n")
+                tmp.replace(path)
+
+
+def drop_open(data, agents):
+    """Forget records whose conversation is open again (the owner resumed it by hand)."""
+    live = {a["session"] for a in agents if a["session"]}
+    for name in [n for n, r in data.items() if r["session"] in live]:
+        del data[name]
+
+
+def why_not(a, now, limit_hours):
+    """Why this session must stay open, or None when it can be parked. Cheap checks first."""
+    if a["status"] not in ("idle", "done"):
+        return a["status"]
+    path = transcript(a["session"])
+    used = last_used(path) if path else None
+    if used is None:
+        return "can't tell when it was last used"
+    if limit_hours is not None and now - used <= limit_hours * 3600:
+        return f"used {(now - used) / 3600:.1f} h ago"
+    pid = claude_pid(a["pane"])
+    table = proc_table()
+    if pid not in table:
+        return "can't find its process"
+    running = jobs(pid, table)
+    if running:
+        return f"running a job ({', '.join(sorted(set(running))[:3])})"
+    if has_schedule(path, now):
+        return "has a scheduled task"
+    text = unsent_text(screen(a["pane"]))
+    if text is None:
+        return "can't see its prompt"
+    if text:
+        return "has unsent text"
+    return None
+
+
+def wait_until(check, seconds):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.25)
+    return False
+
+
+def park(a, data, now):
+    """Close one session with /exit and record it. The caller has checked why_not()."""
+    pid = claude_pid(a["pane"])
+    if pid is None:
+        raise HerdrError("can't find its process")
+    started = proc_table()[pid][3]
+
+    def gone():
+        entry = proc_table().get(pid)
+        return entry is None or entry[3] != started
+
+    herdr("agent", "prompt", a["pane"], "/exit")
+    if not wait_until(gone, 25):
+        herdr("pane", "send-keys", a["pane"], "esc")  # don't leave it on an "exit anyway?" question
+        raise HerdrError("it didn't close; left open")
+    name = display(a)
+    n = 2
+    while name in data and data[name]["session"] != a["session"]:
+        name = f"{display(a)}-{n}"
+        n += 1
+    data[name] = {k: a[k] for k in ("session", "cwd", "pane", "workspace", "label")} | {"parked": int(now)}
+    # Herdr frees the name a moment after the process ends; waking needs it free.
+    wait_until(lambda: all(x["pane"] != a["pane"] for x in claude_agents()), 15)
+    return name
+
+
+def pane_free(pane, cwd):
+    """The pane still exists, in the session's folder, with nothing but its shell."""
+    try:
+        info = herdr("pane", "get", pane)["pane"]
+        if info.get("agent") or os.path.realpath(info.get("foreground_cwd") or info["cwd"]) != os.path.realpath(cwd):
+            return False
+        return all(p.get("name") in SHELLS for p in foreground(pane))
+    except HerdrError:
+        return False
+
+
+def pane_for(rec):
+    """Its own tab when that is free, else a tab with its label (new IDs after a Herdr restart), else a new one."""
+    if pane_free(rec["pane"], rec["cwd"]):
+        return rec["pane"]
+    spaces = [w["workspace_id"] for w in herdr("workspace", "list")["workspaces"]]
+    for ws in spaces:
+        labels = {t["tab_id"]: t.get("label") for t in herdr("tab", "list", "--workspace", ws)["tabs"]}
+        for p in herdr("pane", "list", "--workspace", ws)["panes"]:
+            if rec["label"] and labels.get(p["tab_id"]) == rec["label"] and pane_free(p["pane_id"], rec["cwd"]):
+                return p["pane_id"]
+    where = ["--workspace", rec["workspace"]] if rec["workspace"] in spaces else []
+    new = herdr("tab", "create", *where, "--cwd", rec["cwd"], "--label", rec["label"] or os.path.basename(rec["cwd"]), "--no-focus")
+    time.sleep(1)  # the new shell needs a moment before it takes input
+    return new["root_pane"]["pane_id"]
+
+
+# --- who is asking -----------------------------------------------------------------------------------
+
+def caller(agents):
+    """"owner" at a terminal, the session's name inside Claude in Herdr, or None."""
+    if not os.environ.get("CLAUDECODE"):
+        return "owner" if sys.stdin.isatty() else None
+    if os.environ.get("HERDR_ENV") != "1":
+        return None
+    try:
+        pane = herdr("pane", "current", "--current")["pane"]["pane_id"]
+    except HerdrError:
+        return None
+    return next((a["name"] or os.path.basename(a["cwd"]) for a in agents if a["pane"] == pane), None)
+
+
+def may_wake(who, name):
+    if who == "owner":
+        return True
+    allowed = WAKERS.get(who, ())
+    return allowed == "*" or name in allowed
+
+
+# --- commands ------------------------------------------------------------------------------------------
+
+def cmd_park(args):
+    now = time.time()
+    agents = claude_agents()
+    if args.name:
+        if caller(agents) != "owner":
+            sys.exit("agents: only the owner parks a session by name, from a terminal")
+        chosen = [a for a in agents if display(a) == args.name]
+        if len(chosen) != 1:
+            sys.exit(f"agents: {len(chosen)} open sessions are called {args.name}")
+        limit = None
+    else:
+        chosen = [a for a in agents if not names_of(a) & KEEP and not a["focused"]]
+        limit = IDLE_HOURS
+    failed = False
+    with parked_file() as data:
+        drop_open(data, agents)
+        for a in chosen:
+            reason = why_not(a, now, limit)
+            if reason:
+                print(f"{display(a)}: stays open, {reason}")
+            elif args.dry_run:
+                print(f"{display(a)}: would be parked")
+            else:
+                try:
+                    print(f"{park(a, data, now)}: parked")
+                except HerdrError as e:
+                    failed = True
+                    print(f"{display(a)}: {e}", file=sys.stderr)
+    return 1 if failed else 0
+
+
+def cmd_wake(args):
+    agents = claude_agents()
+    who = caller(agents)
+    if not may_wake(who, args.name):
+        sys.exit(f"agents: {who or 'this caller'} may not wake {args.name}; ask the owner or {', '.join(sorted(WAKERS))}")
+    with parked_file() as data:
+        drop_open(data, agents)
+        if args.name not in data:
+            if any(display(a) == args.name for a in agents):
+                print(f"{args.name}: already open")
+                return 0
+            sys.exit(f"agents: nothing parked is called {args.name}. Parked: {', '.join(sorted(data)) or 'none'}")
+        rec = data[args.name]
+        if not transcript(rec["session"]):
+            sys.exit(f"agents: {args.name}'s conversation is gone from {PROJECTS}")
+        if any(a["name"] == args.name for a in agents):
+            sys.exit(f"agents: another open session is already called {args.name}")
+        pane = pane_for(rec)
+        try:
+            herdr("agent", "start", args.name, "--kind", "claude", "--pane", pane, "--timeout", "60000",
+                  "--", "--resume", rec["session"])
+        except HerdrError as e:
+            text = re.sub(r"\x1b\[[0-9;:?]*[A-Za-z]", "", screen(pane))
+            tail = [l.rstrip() for l in text.splitlines() if l.strip()][-12:]
+            print(f"agents: {args.name} isn't ready ({e}). Its tab shows:", *tail, sep="\n  ", file=sys.stderr)
+            print("If it asks a question, that is for the owner to answer.", file=sys.stderr)
+            return 3
+        del data[args.name]
+    print(f"{args.name}: open again in {pane}. Send it your message with SendMessage, to \"{args.name}\".")
+    return 0
+
+
+def cmd_list(_args):
+    now = time.time()
+    agents = claude_agents()
+    with parked_file() as data:
+        drop_open(data, agents)
+        rows = dict(data)
+    print("Open:")
+    for a in agents:
+        path = transcript(a["session"])
+        used = last_used(path) if path else None
+        idle = "unknown" if used is None else f"{(now - used) / 3600:.1f} h"
+        print(f"  {display(a):<14} {a['status']:<8} unused {idle:<8}{' never parked' if names_of(a) & KEEP else ''}")
+    print("Parked:" if rows else "Parked: none")
+    for name, r in sorted(rows.items()):
+        print(f"  {name:<14} since {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['parked']))}   "
+              f"claude --resume {r['session']}   in {r['cwd'].replace(str(HOME), '~')}")
+    return 0
+
+
+def main(argv=None):
+    p = argparse.ArgumentParser(prog="agents", description="Close Claude sessions unused for a day, and wake them again.")
+    sub = p.add_subparsers(dest="cmd", required=True)
+    sub.add_parser("list", help="what is open and what is parked")
+    pk = sub.add_parser("park", help="close unused sessions; their conversation and tab stay")
+    pk.add_argument("name", nargs="?")
+    pk.add_argument("--idle", action="store_true", help=f"every session unused for more than {IDLE_HOURS} hours")
+    pk.add_argument("--dry-run", action="store_true")
+    wk = sub.add_parser("wake", help="open a parked session again")
+    wk.add_argument("name")
+    args = p.parse_args(argv)
+    if args.cmd == "park" and bool(args.name) == args.idle:
+        p.error("park needs a NAME or --idle")
+    if not herdr_running():
+        print("Herdr isn't running")
+        return 0 if args.cmd != "wake" else 1
+    try:
+        return {"list": cmd_list, "park": cmd_park, "wake": cmd_wake}[args.cmd](args)
+    except HerdrError as e:
+        sys.exit(f"agents: {e}")
+
+
+if __name__ == "__main__":
+    sys.exit(main())

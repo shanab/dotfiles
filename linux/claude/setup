@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Install Claude Code's plugins, skills and MCP servers on Ahmed's Linux machine (boxdesk).
+# Install Claude Code's plugins and skills on Ahmed's Linux machine (boxdesk).
 # Safe to rerun: each step checks first and skips what is already there.
 #
 # What and why (the non-work part of the Mac's agent setup):
@@ -9,13 +9,12 @@
 #   obsidian         obsidian-markdown, obsidian-bases, json-canvas, obsidian-cli,
 #                    obsidian-headless, defuddle, knap  obsidianmd/obsidian-skills
 #                    (Linux: the running app answers to ~/.local/bin/obsidian-cli, not `obsidian`)
-#   context7 MCP     current library docs              npx @upstash/context7-mcp (no account)
-#   drawio MCP       write .drawio diagrams            uvx drawio-mcp
 #   playwright-cli   browser automation skill          shipped with @playwright/cli
 #   chrome-devtools-cli  Lighthouse, traces, heap      ChromeDevTools/chrome-devtools-mcp
 #   herdr            skill + status hooks for herdr    herdr itself (skipped where herdr isn't installed)
 #   hey              HEY skill + hey@37signals plugin  hey setup claude (when hey is installed)
 #   settings         default model, and Remote Control for every session   $model below
+#                    and scratch files on disk ($scratch below): /tmp is memory on boxdesk
 #   trust            every git repo in ~/src trusted (../bin/claude-trust --all; zsh does new ones)
 #   brain            second-brain hooks + permissions  ./brain-hooks (where ~/.local/bin/brain exists)
 #
@@ -43,15 +42,14 @@ for plugin in document-skills@anthropic-agent-skills example-skills@anthropic-ag
   fi
 done
 
-add_mcp() { # name, then the command line
-  local name=$1; shift
-  say "MCP server ${name}"
-  if claude mcp get "$name" >/dev/null 2>&1; then echo "already added"; else claude mcp add --scope user "$name" -- "$@"; fi
-}
-# The local server works without an account; the hosted plugin asks for a login.
-add_mcp context7 npx -y @upstash/context7-mcp@4.9.1
-# mcp<2: drawio-mcp 1.0.2 predates the MCP 2 SDK (same pin as the Mac's kiro config).
-add_mcp drawio uvx --with 'mcp<2' drawio-mcp==1.0.2
+# No local MCP servers: every open session starts its own copies. context7 and drawio took about
+# 130 MB per session and weren't used once in 169 conversations (removed 2026-12-26).
+for name in context7 drawio; do
+  if claude mcp get "$name" >/dev/null 2>&1; then
+    say "removing MCP server ${name}"
+    claude mcp remove --scope user "$name"
+  fi
+done
 
 say "skill playwright-cli"
 playwright-cli install --skills --global >/dev/null
@@ -83,10 +81,11 @@ model=claude-opus-5-6 # default model for every session (needs Claude Code 2.1.3
 say "trust: ~/src and its git repos"
 "$(dirname "$0")/../bin/claude-trust" --all || true
 
-say "settings: model $model, Remote Control on for every session"
+scratch=$HOME/.cache/claude-tmp # cleaned after 30 days: ../../nix/boxdesk/agent-sessions.nix
+say "settings: model $model, Remote Control on for every session, scratch files in $scratch"
 [[ -f $HOME/.claude/settings.json ]] || echo '{}' >"$HOME/.claude/settings.json"
 tmp_settings=$(mktemp)
-jq --arg m "$model" '.model = $m | .remoteControlAtStartup = true' "$HOME/.claude/settings.json" >"$tmp_settings" &&
+jq --arg m "$model" --arg s "$scratch" '.model = $m | .remoteControlAtStartup = true | .env.CLAUDE_CODE_TMPDIR = $s' "$HOME/.claude/settings.json" >"$tmp_settings" &&
   cat "$tmp_settings" >"$HOME/.claude/settings.json" && rm -f "$tmp_settings"
 
 say "second brain hooks"

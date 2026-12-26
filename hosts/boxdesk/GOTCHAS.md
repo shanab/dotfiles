@@ -23,5 +23,12 @@
   `obsidian <command>` fails; use `obsidian-cli` (`linux/bin/obsidian-cli`).
 - Closing the `discord` workspace is pointless while `boxdesk-discord-workspace` runs: it reopens within
   about 10 s. Stop it until next login with `systemctl --user stop boxdesk-discord-workspace`.
+- A Claude session that vanished from Herdr's agents was probably parked: `agents` closes sessions unused
+  for 24 hours (never brain, dotfiles, homelab or discord) and keeps their tab and conversation. `agents list`
+  shows them, `agents wake NAME` opens one. Log: `journalctl --user -u agents-park`. To stop it:
+  `systemctl --user stop agents-park.timer` (until the next login).
+- `/tmp` is memory here. Claude's scratch files go to `~/.cache/claude-tmp` (`CLAUDE_CODE_TMPDIR`, set by
+  `linux/claude/setup`); a session follows that setting from its next start, with the same folder number under
+  `claude-1000/s/`. Claude deletes conversations after 30 days without use unless `cleanupPeriodDays` is set.
 - A Logitech mouse can scroll far too fast on a Mac after switching back from boxdesk: over Bluetooth,
   `hid-logitech-hidpp` leaves the wheel in high-resolution mode. No fix chosen; power-cycling the mouse helps.
