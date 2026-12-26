@@ -16,7 +16,11 @@ let
 in
 {
   systemd.user.services.brain-web = {
-    Unit.Description = "brain-web: the Brain app on 127.0.0.1:3110";
+    Unit = {
+      Description = "brain-web: the Brain app on 127.0.0.1:3110";
+      # Restart whenever it stops, for any reason, and never give up.
+      StartLimitIntervalSec = 0;
+    };
     Service = {
       WorkingDirectory = repo;
       # CC_SITE_HOST (the tailnet name) for the X-Forwarded-Host check; kept out of this public repo.
@@ -27,7 +31,7 @@ in
         "NEXT_TELEMETRY_DISABLED=1"
       ];
       ExecStart = "${repo}/node_modules/.bin/next start -p 3110 -H 127.0.0.1";
-      Restart = "on-failure";
+      Restart = "always";
       RestartSec = 10;
       MemoryMax = "512M";
       NoNewPrivileges = true;
