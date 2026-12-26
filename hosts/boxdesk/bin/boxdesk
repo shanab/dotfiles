@@ -166,11 +166,16 @@ EOF
 # tailscaled from the meta-package, and linger so boxdesk-agents.service starts at boot
 # without a login. `apply pkgs` switches them on; status reports them.
 SYSTEM_SERVICES=(tailscaled)
+# Units switched off for good. tmp.mount: /tmp on disk instead of in memory (from the next boot).
+MASKED_UNITS=(tmp.mount)
 agents_json() {
   local linger svc enabled=()
   linger=$(loginctl show-user "$USER" -p Linger --value 2>/dev/null || echo unknown)
   for svc in "${SYSTEM_SERVICES[@]}"; do
     enabled+=("$svc=$(systemctl is-enabled "$svc" 2>/dev/null || true)")
+  done
+  for svc in "${MASKED_UNITS[@]}"; do
+    enabled+=("$svc=$(systemctl is-enabled "$svc" 2>/dev/null || true)") # wanted: masked
   done
   jq -n --arg linger "$linger" --arg agents "$(systemctl --user is-active boxdesk-agents 2>/dev/null || true)" \
     --arg discord "$(systemctl --user is-active boxdesk-discord 2>/dev/null || true)" \
@@ -399,6 +404,9 @@ apply() {
       local svc
       for svc in "${SYSTEM_SERVICES[@]}"; do
         systemctl is-enabled --quiet "$svc" 2>/dev/null || { sudo -n systemctl enable --now "$svc"; echo "enabled: $svc"; }
+      done
+      for svc in "${MASKED_UNITS[@]}"; do
+        [[ $(systemctl is-enabled "$svc" 2>/dev/null) == masked ]] || { sudo -n systemctl mask "$svc"; echo "masked: $svc (from the next boot)"; }
       done
       [[ $(loginctl show-user "$USER" -p Linger --value 2>/dev/null) == yes ]] \
         || { sudo -n loginctl enable-linger "$USER"; echo "linger: on"; }

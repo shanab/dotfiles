@@ -127,17 +127,25 @@ def last_used(path, tail=8_000_000):
 
 
 def has_schedule(path, now):
-    """A CronCreate call in the last CRON_DAYS. Whether it was deleted since isn't worked out."""
-    call = re.compile(rb'"name":\s*"CronCreate"')
+    """More tasks scheduled (CronCreate) in the last CRON_DAYS than deleted since. One that ran once still counts."""
+    made, deleted = set(), set()
     with open(path, "rb") as f:
         for line in f:
-            if call.search(line):
-                try:
-                    if parse_time(json.loads(line)["timestamp"]) > now - CRON_DAYS * 86400:
-                        return True
-                except (ValueError, KeyError, TypeError):
-                    return True
-    return False
+            if b'"CronCreate"' not in line and b'"CronDelete"' not in line:
+                continue
+            try:
+                d = json.loads(line)
+                blocks = d["message"]["content"]
+                recent = parse_time(d["timestamp"]) > now - CRON_DAYS * 86400
+            except (ValueError, KeyError, TypeError):
+                continue  # not a message, or an undated copy of one
+            for b in blocks if isinstance(blocks, list) and recent else []:
+                if isinstance(b, dict) and b.get("type") == "tool_use":
+                    if b.get("name") == "CronCreate":
+                        made.add(b.get("id"))
+                    elif b.get("name") == "CronDelete":
+                        deleted.add((b.get("input") or {}).get("id"))
+    return len(made) > len(deleted)
 
 
 # --- processes ---------------------------------------------------------------------------------
@@ -324,6 +332,19 @@ def park(a, data, now):
     return name
 
 
+def start(name, pane, session, seconds=30):
+    """Open a conversation in a free pane. Herdr can hold on to a closed session's name for a while: retry then."""
+    end = time.monotonic() + seconds
+    while True:
+        try:
+            return herdr("agent", "start", name, "--kind", "claude", "--pane", pane, "--timeout", "60000",
+                         "--", "--resume", session)
+        except HerdrError as e:
+            if not str(e).startswith("agent_name_taken") or time.monotonic() >= end:
+                raise
+            time.sleep(0.5)
+
+
 def pane_free(pane, cwd):
     """The pane still exists, in the session's folder, with nothing but its shell."""
     try:
@@ -425,8 +446,7 @@ def cmd_wake(args):
             sys.exit(f"agents: another open session is already called {args.name}")
         pane = pane_for(rec)
         try:
-            herdr("agent", "start", args.name, "--kind", "claude", "--pane", pane, "--timeout", "60000",
-                  "--", "--resume", rec["session"])
+            start(args.name, pane, rec["session"])
         except HerdrError as e:
             text = re.sub(r"\x1b\[[0-9;:?]*[A-Za-z]", "", screen(pane))
             tail = [l.rstrip() for l in text.splitlines() if l.strip()][-12:]

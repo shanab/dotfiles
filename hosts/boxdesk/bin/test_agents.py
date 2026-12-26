@@ -36,7 +36,7 @@ class FakeHerdr:
     """Sessions as {name: pane}; `closes` says whether /exit ends the process."""
 
     def __init__(self, case):
-        self.case, self.calls, self.closes, self.start_error = case, [], True, None
+        self.case, self.calls, self.closes, self.start_error, self.name_held = case, [], True, None, 0
         self.list, self.tabs, self.procs, self.panes = [], {}, {}, {}
 
     def add(self, name, cwd, idle_hours, status="idle", label=None, children=(), session=None, focused=False):
@@ -86,6 +86,9 @@ class FakeHerdr:
                     self.close(args[2])
                 return {}
             case ("agent", "start"):
+                if self.name_held:
+                    self.name_held -= 1
+                    raise agents.HerdrError("agent_name_taken: agent name is already used")
                 if self.start_error:
                     raise agents.HerdrError(self.start_error)
                 return {}
@@ -190,14 +193,24 @@ class Park(Base):
         self.assertIn("typed: stays open, has unsent text", out)
         self.assertIn("dialog: stays open, can't see its prompt", out)
 
+    def cron(self, name, days, tool="CronCreate", id="t1", **fields):
+        return {"type": "assistant", "timestamp": stamp(NOW - days * 24 * HOUR),
+                "message": {"content": [{"type": "tool_use", "name": tool, "id": id, "input": fields}]}}
+
     def test_a_scheduled_task_from_this_week_keeps_it_open(self):
-        for name, days in (("fresh", 3), ("expired", 9)):
+        make, drop = self.cron, lambda *a, **k: self.cron(*a, tool="CronDelete", **k)
+        undated = {k: v for k, v in make("x", 3, id="t9").items() if k != "timestamp"}
+        mention = {"type": "user", "timestamp": stamp(NOW - 60 * HOUR), "message": {"content": '"name": "CronCreate"'}}
+        for name, extra in {
+            "fresh": [make("a", 3)], "expired": [make("a", 9)],
+            "deleted": [make("a", 3), drop("a", 2.5)],
+            "one-left": [make("a", 3), make("a", 3, id="t3"), drop("a", 2.5)],
+            "copies": [undated, mention],
+        }.items():
             self.herdr.add(name, f"/p/{name}", 50)
-            call = {"type": "assistant", "timestamp": stamp(NOW - days * 24 * HOUR),
-                    "message": {"content": [{"type": "tool_use", "name": "CronCreate"}]}}
-            self.transcript(f"sess-{name}", NOW - 50 * HOUR, extra=[call])
+            self.transcript(f"sess-{name}", NOW - 50 * HOUR, extra=extra)
         self.run_cmd("park", "--idle")
-        self.assertEqual(list(self.parked()), ["expired"])
+        self.assertEqual(sorted(self.parked()), ["copies", "deleted", "expired"])
 
     def test_unknown_last_use_keeps_it_open(self):
         self.herdr.add("odd", "/p/odd", 50)
@@ -278,6 +291,16 @@ class Wake(Base):
         rc, _, err = self.from_pane(self.brain)
         self.assertEqual(rc, 3)
         self.assertIn("Trust this folder?", err)
+        self.assertEqual(list(self.parked()), ["old"])
+
+    def test_a_name_herdr_still_holds_is_retried_but_not_forever(self):
+        self.herdr.name_held = 3
+        self.assertEqual(self.from_pane(self.brain)[0], 0)
+        self.assertEqual(len(self.herdr.did("agent", "start")), 4)
+
+    def test_a_name_that_stays_taken_leaves_it_parked(self):
+        self.herdr.name_held = 10 ** 6
+        self.assertEqual(self.from_pane(self.brain)[0], 3)
         self.assertEqual(list(self.parked()), ["old"])
 
     def test_unknown_open_and_lost(self):

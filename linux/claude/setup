@@ -14,7 +14,8 @@
 #   herdr            skill + status hooks for herdr    herdr itself (skipped where herdr isn't installed)
 #   hey              HEY skill + hey@37signals plugin  hey setup claude (when hey is installed)
 #   settings         default model, and Remote Control for every session   $model below
-#                    and scratch files on disk ($scratch below): /tmp is memory on boxdesk
+#                    scratch files on disk ($scratch below), and conversations kept a year
+#                    (Claude's default is 30 days, too short for sessions parked by `agents`)
 #   trust            every git repo in ~/src trusted (../bin/claude-trust --all; zsh does new ones)
 #   brain            second-brain hooks + permissions  ./brain-hooks (where ~/.local/bin/brain exists)
 #
@@ -82,10 +83,10 @@ say "trust: ~/src and its git repos"
 "$(dirname "$0")/../bin/claude-trust" --all || true
 
 scratch=$HOME/.cache/claude-tmp # cleaned after 30 days: ../../nix/boxdesk/agent-sessions.nix
-say "settings: model $model, Remote Control on for every session, scratch files in $scratch"
+say "settings: model $model, Remote Control on for every session, scratch files in $scratch, conversations kept a year"
 [[ -f $HOME/.claude/settings.json ]] || echo '{}' >"$HOME/.claude/settings.json"
 tmp_settings=$(mktemp)
-jq --arg m "$model" --arg s "$scratch" '.model = $m | .remoteControlAtStartup = true | .env.CLAUDE_CODE_TMPDIR = $s' "$HOME/.claude/settings.json" >"$tmp_settings" &&
+jq --arg m "$model" --arg s "$scratch" '.model = $m | .remoteControlAtStartup = true | .env.CLAUDE_CODE_TMPDIR = $s | .cleanupPeriodDays = 365' "$HOME/.claude/settings.json" >"$tmp_settings" &&
   cat "$tmp_settings" >"$HOME/.claude/settings.json" && rm -f "$tmp_settings"
 
 say "second brain hooks"

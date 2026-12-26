@@ -27,8 +27,9 @@
   for 24 hours (never brain, dotfiles, homelab or discord) and keeps their tab and conversation. `agents list`
   shows them, `agents wake NAME` opens one. Log: `journalctl --user -u agents-park`. To stop it:
   `systemctl --user stop agents-park.timer` (until the next login).
-- `/tmp` is memory here. Claude's scratch files go to `~/.cache/claude-tmp` (`CLAUDE_CODE_TMPDIR`, set by
-  `linux/claude/setup`); a session follows that setting from its next start, with the same folder number under
-  `claude-1000/s/`. Claude deletes conversations after 30 days without use unless `cleanupPeriodDays` is set.
+- `/tmp` was memory here (systemd's default on Arch). `boxdesk apply pkgs` masks `tmp.mount`, so from the next
+  boot it is on disk, and files there survive a reboot (gone after 10 days unused). Claude's scratch files go to
+  `~/.cache/claude-tmp` (`CLAUDE_CODE_TMPDIR`, set by `linux/claude/setup`, 30 days), outside the system snapshots.
+- Ghostty's full screen on Ctrl+Enter is off (`linux/ghostty/linux.conf`): Claude Code uses that key.
 - A Logitech mouse can scroll far too fast on a Mac after switching back from boxdesk: over Bluetooth,
   `hid-logitech-hidpp` leaves the wheel in high-resolution mode. No fix chosen; power-cycling the mouse helps.
