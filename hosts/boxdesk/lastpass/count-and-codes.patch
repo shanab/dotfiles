@@ -1,0 +1,633 @@
+diff --git a/blob.c b/blob.c
+index 6a674cd..700deb8 100644
+--- a/blob.c
++++ b/blob.c
+@@ -111,6 +111,9 @@ void account_free_contents(struct account *account)
+ 	free(account->note_encrypted);
+ 	free(account->attachkey);
+ 	free(account->attachkey_encrypted);
++	free(account->sharedfromaid);
++	free(account->notetype);
++	free(account->totp);
+ 
+ 	list_for_each_entry_safe(field, tmp, &account->field_head, list) {
+ 		field_free(field);
+@@ -375,6 +378,36 @@ static bool check_next_entry_encrypted(struct chunk *chunk) {
+ 		goto error; \
+ 	} while (0)
+ 
++/*
++ * The one-time code follows pwch, breached and template. Without these fields
++ * the chunk ends earlier, and there is no code. A damaged end must not fail
++ * the whole vault: the code then counts as not decrypted.
++ */
++static void read_totp(struct chunk *chunk, const unsigned char key[KDF_HASH_LEN],
++		      unsigned int *undecryptable, struct account *account)
++{
++	struct item skipped;
++
++	for (int i = 0; i < 3 && chunk->len; i++) {
++		if (!read_item(chunk, &skipped))
++			goto damaged;
++	}
++	if (!chunk->len) {
++		account->totp = xstrdup("");
++		return;
++	}
++	account->totp = read_crypt_string(chunk, key, NULL, undecryptable, account->id,
++					  "totp", &account->totp_undecrypted);
++	if (account->totp)
++		return;
++
++damaged:
++	error_msg("Account %s: the end is damaged, field totp could not be read.", account->id);
++	(*undecryptable)++;
++	account->totp_undecrypted = true;
++	account->totp = xstrdup("");
++}
++
+ static struct account *account_parse(struct chunk *chunk, const unsigned char key[KDF_HASH_LEN],
+ 				     unsigned int *undecryptable)
+ {
+@@ -389,15 +422,15 @@ static struct account *account_parse(struct chunk *chunk, const unsigned char ke
+ 		entry_hex(url);
+ 	entry_crypt(note);
+ 	entry_boolean(fav);
+-	skip(sharedfromaid);
++	entry_plain(sharedfromaid);
+ 	entry_crypt(username);
+ 	entry_crypt(password);
+ 	entry_boolean(pwprotect);
+ 	skip(genpw);
+ 	skip(sn);
+ 	entry_plain(last_touch);
+-	skip(autologin);
+-	skip(never_autofill);
++	entry_boolean(autologin);
++	entry_boolean(never_autofill);
+ 	skip(realm_data);
+ 	skip(fiid);
+ 	skip(custom_js);
+@@ -412,13 +445,14 @@ static struct account *account_parse(struct chunk *chunk, const unsigned char ke
+ 	entry_plain(attachkey_encrypted);
+ 	entry_boolean(attachpresent);
+ 	skip(individualshare);
+-	skip(notetype);
++	entry_plain(notetype);
+ 	skip(noalert);
+ 	entry_plain(last_modified_gmt);
+ 	skip(hasbeenshared);
+ 	skip(last_pwchange_gmt);
+ 	skip(created_gmt);
+ 	skip(vulnerable);
++	read_totp(chunk, key, undecryptable, parsed);
+ 
+ 	if (parsed->name[0] == 16)
+ 		parsed->name[0] = '\0';
+@@ -700,8 +734,10 @@ struct blob *blob_parse(const unsigned char *blob, size_t len, const unsigned ch
+ 			skip_share = !share;
+ 			if (share)
+ 				list_add_tail(&share->list, &parsed->share_head);
+-			else
++			else {
++				parsed->shares_skipped++;
+ 				report_share_skipped(&id_chunk);
++			}
+ 		} else if (!strcmp(chunk.name, "AACT")) {
+ 			app = app_parse(&chunk, last_share ? last_share->key : key, &undecryptable);
+ 			if (app)
+@@ -731,6 +767,16 @@ struct blob *blob_parse(const unsigned char *blob, size_t len, const unsigned ch
+ 			}
+ 			if (!found)
+ 				attach_free(attach);
++		} else if (!strcmp(chunk.name, "EQDN")) {
++			parsed->equivalent_domains++;
++		} else if (!strcmp(chunk.name, "URUL")) {
++			parsed->url_rules++;
++		} else if (!strcmp(chunk.name, "NEVR")) {
++			parsed->never_urls++;
++		} else if (!strcmp(chunk.name, "LPFF")) {
++			parsed->form_fills++;
++		} else if (!strcmp(chunk.name, "ENDM")) {
++			parsed->complete = chunk.len == 2 && !memcmp(chunk.data, "OK", 2);
+ 		}
+ 	}
+ 
+@@ -1167,6 +1213,8 @@ const char *account_field_undecrypted(const struct account *account, const char
+ 		name = "group";
+ 	if (!strcmp(name, "extra"))
+ 		name = "note";
++	if (!strcmp(name, "totp"))
++		return account->totp_undecrypted ? "totp" : NULL;
+ 
+ #define X(field) if (!strcmp(name, #field)) return account->field##_undecrypted ? #field : NULL;
+ 	ENCRYPTED_ACCOUNT_FIELDS(X)
+diff --git a/blob.h b/blob.h
+index fdc3d12..adf410e 100644
+--- a/blob.h
++++ b/blob.h
+@@ -70,6 +70,10 @@ struct account {
+ 	bool name_undecrypted, group_undecrypted, url_undecrypted;
+ 	bool username_undecrypted, password_undecrypted, note_undecrypted;
+ 	char *last_touch, *last_modified_gmt;
++	/* read only: never written to the local copy, never uploaded */
++	char *sharedfromaid, *notetype, *totp;
++	bool totp_undecrypted;
++	bool autologin, never_autofill;
+ 	bool pwprotect;
+ 	bool fav;
+ 	bool is_app;
+@@ -122,6 +126,12 @@ struct blob {
+ 	bool local_version;
+ 	/* TODO: extract other data eventually... */
+ 
++	/* the vault ended with its end mark, so nothing was cut off */
++	bool complete;
++	/* only counted: shared folders that failed to load, and account settings */
++	unsigned int shares_skipped;
++	unsigned int equivalent_domains, url_rules, never_urls, form_fills;
++
+ 	struct list_head account_head;
+ 	struct list_head share_head;
+ };
+diff --git a/cmd-count.c b/cmd-count.c
+new file mode 100644
+index 0000000..ede73df
+--- /dev/null
++++ b/cmd-count.c
+@@ -0,0 +1,279 @@
++/*
++ * command for counting vault entries by kind, printing numbers only
++ *
++ * Not part of upstream lastpass-cli. Parts are taken from cmd-export.c,
++ * Copyright (C) 2014-2018 LastPass.
++ *
++ * This program is free software; you can redistribute it and/or modify
++ * it under the terms of the GNU General Public License as published by
++ * the Free Software Foundation; either version 2 of the License, or
++ * (at your option) any later version.
++ *
++ * This program is distributed in the hope that it will be useful,
++ * but WITHOUT ANY WARRANTY; without even the implied warranty of
++ * MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
++ * GNU General Public License for more details.
++ *
++ * You should have received a copy of the GNU General Public License along
++ * with this program; if not, write to the Free Software Foundation, Inc.,
++ * 51 Franklin Street, Fifth Floor, Boston, MA 02110-1301 USA.
++ *
++ * In addition, as a special exception, the copyright holders give
++ * permission to link the code of portions of this program with the
++ * OpenSSL library under certain conditions as described in each
++ * individual source file, and distribute linked combinations
++ * including the two.
++ *
++ * You must obey the GNU General Public License in all respects
++ * for all of the code used other than OpenSSL.  If you modify
++ * file(s) with this exception, you may extend this exception to your
++ * version of the file(s), but you are not obligated to do so.  If you
++ * do not wish to do so, delete this exception statement from your
++ * version.  If you delete this exception statement from all source
++ * files in the program, then also delete it here.
++ *
++ * See LICENSE.OpenSSL for more details regarding this exception.
++ */
++#include "cmd.h"
++#include "util.h"
++#include "terminal.h"
++#include "kdf.h"
++#include "blob.h"
++#include "notes.h"
++#include <getopt.h>
++#include <stdio.h>
++#include <string.h>
++
++/* note kinds that notes.c has no template for */
++enum {
++	NOTE_ADDRESS = NUM_NOTE_TYPES,
++	NOTE_UNTYPED,
++	NOTE_CUSTOM,
++	NUM_NOTE_KINDS
++};
++
++/* what logins and secure notes have in common */
++struct tally {
++	unsigned int items, with_note, with_code, with_fields, with_files, reprompt;
++};
++
++static bool filled(const char *value)
++{
++	return value && *value;
++}
++
++/* the kind of a secure note, from its first line, else from its type field */
++static int note_kind(const struct account *note)
++{
++	const char *type = filled(note->notetype) ? note->notetype : "";
++	_cleanup_free_ char *line = NULL;
++	enum note_type known;
++
++	if (starts_with(type, "Custom"))
++		return NOTE_CUSTOM;
++	if (starts_with(note->note, "NoteType:")) {
++		type = note->note + strlen("NoteType:");
++		line = xstrndup(type, strcspn(type, "\r\n"));
++		type = trim(line);
++	}
++	if (!*type || !strcasecmp(type, "Generic"))
++		return NOTE_UNTYPED;
++	if (!strcasecmp(type, "Address"))
++		return NOTE_ADDRESS;
++	known = notes_get_type_by_name(type);
++	return known == NOTE_TYPE_NONE ? NOTE_CUSTOM : (int) known;
++}
++
++static void add_to_tally(struct tally *tally, const struct account *account)
++{
++	tally->items++;
++	tally->with_note += filled(account->note) || account->note_undecrypted;
++	tally->with_code += filled(account->totp) || account->totp_undecrypted;
++	tally->with_fields += !list_empty(&account->field_head);
++	tally->with_files += account->attachpresent || !list_empty(&account->attach_head);
++	tally->reprompt += account->pwprotect;
++}
++
++static bool has_undecrypted(const struct account *account)
++{
++	return account_undecrypted_field(account) || account->totp_undecrypted ||
++	       (filled(account->attachkey_encrypted) && !filled(account->attachkey));
++}
++
++/* adds the folder and the folders above it to the list, each of them once */
++static void add_folders(char ***folders, unsigned int *count, const char *path)
++{
++	for (const char *end = path; ; end++) {
++		if ((*end == '\\' || !*end) && end > path && end[-1] != '\\') {
++			char *folder = xstrndup(path, end - path);
++			unsigned int i = 0;
++
++			while (i < *count && strcmp((*folders)[i], folder))
++				i++;
++			if (i == *count) {
++				*folders = xreallocarray(*folders, *count + 1, sizeof(char *));
++				(*folders)[(*count)++] = folder;
++			} else
++				free(folder);
++		}
++		if (!*end)
++			return;
++	}
++}
++
++static void print_count(const char *label, unsigned int count)
++{
++	printf("%-62s %6u\n", label, count);
++}
++
++int cmd_count(int argc, char **argv)
++{
++	static struct option long_options[] = {
++		{"sync", required_argument, NULL, 'S'},
++		{"color", required_argument, NULL, 'C'},
++		{0, 0, 0, 0}
++	};
++	int option;
++	int option_index;
++	enum blobsync sync = BLOB_SYNC_AUTO;
++	unsigned char key[KDF_HASH_LEN];
++	struct session *session = NULL;
++	struct blob *blob = NULL;
++	struct account *account;
++	struct share *share;
++	struct attach *attach;
++	struct tally logins = { 0 }, notes = { 0 };
++	unsigned int kinds[NUM_NOTE_KINDS] = { 0 };
++	unsigned int autologin = 0, never_autofill = 0, no_password = 0;
++	unsigned int apps = 0, favourites = 0, files = 0, undecrypted = 0;
++	unsigned int shares = 0, in_shares = 0, in_shares_no_password = 0;
++	unsigned int from_others = 0, from_others_no_password = 0;
++	unsigned int folder_count = 0;
++	char **folders = NULL;
++
++	while ((option = getopt_long(argc, argv, "", long_options, &option_index)) != -1) {
++		switch (option) {
++			case 'S':
++				sync = parse_sync_string(optarg);
++				break;
++			case 'C':
++				terminal_set_color_mode(
++					parse_color_mode_string(optarg));
++				break;
++			case '?':
++			default:
++				die_usage(cmd_count_usage);
++		}
++	}
++	if (optind < argc)
++		die_usage(cmd_count_usage);
++
++	/* they can name a form field; the fields they are about are counted below */
++	messages_off = true;
++	init_all(sync, key, &session, &blob);
++	messages_off = false;
++
++	if (blob->local_version)
++		die("The local vault copy was changed here and lacks some settings. Log out, log in and count again.");
++
++	list_for_each_entry(account, &blob->account_head, list) {
++		bool is_note = account_is_secure_note(account);
++		bool empty_password;
++
++		undecrypted += has_undecrypted(account);
++		if (account_is_group(account)) {
++			if (!account->share)
++				add_folders(&folders, &folder_count, account->group);
++			continue;
++		}
++		if (!account->share)
++			add_folders(&folders, &folder_count, account->group);
++
++		favourites += account->fav;
++		list_for_each_entry(attach, &account->attach_head, list)
++			files++;
++
++		if (account->is_app) {
++			apps++;
++			continue;
++		}
++
++		empty_password = !is_note && !filled(account->password) && !account->password_undecrypted;
++		if (is_note) {
++			add_to_tally(&notes, account);
++			kinds[note_kind(account)]++;
++		} else {
++			add_to_tally(&logins, account);
++			autologin += account->autologin;
++			never_autofill += account->never_autofill;
++			no_password += empty_password;
++		}
++		if (account->share) {
++			in_shares++;
++			in_shares_no_password += empty_password;
++		}
++		/* the id of the item it was shared from */
++		if (filled(account->sharedfromaid) && strcmp(account->sharedfromaid, "0")) {
++			from_others++;
++			from_others_no_password += empty_password;
++		}
++	}
++	list_for_each_entry(share, &blob->share_head, list)
++		shares++;
++
++	print_count("Logins", logins.items);
++	print_count("Logins with a note", logins.with_note);
++	print_count("Logins with a stored code", logins.with_code);
++	print_count("Logins with extra form fields", logins.with_fields);
++	print_count("Logins with attached files", logins.with_files);
++	print_count("Logins set to log in automatically", autologin);
++	print_count("Logins set to never fill in", never_autofill);
++	print_count("Logins that ask for the master password", logins.reprompt);
++	print_count("Logins with an empty password", no_password);
++
++	print_count("Secure notes", notes.items);
++	for (int i = 0; i < NUM_NOTE_TYPES; i++) {
++		_cleanup_free_ char *label = NULL;
++
++		xasprintf(&label, "Secure notes: %s", notes_get_name(i));
++		print_count(label, kinds[i]);
++	}
++	print_count("Secure notes: Address", kinds[NOTE_ADDRESS]);
++	print_count("Secure notes without a type", kinds[NOTE_UNTYPED]);
++	print_count("Secure notes of types made by the user", kinds[NOTE_CUSTOM]);
++	print_count("Secure notes with a stored code", notes.with_code);
++	print_count("Secure notes with extra form fields", notes.with_fields);
++	print_count("Secure notes with attached files", notes.with_files);
++	print_count("Secure notes that ask for the master password", notes.reprompt);
++
++	print_count("Applications", apps);
++	print_count("Total: logins, secure notes and applications", logins.items + notes.items + apps);
++
++	print_count("Favourites", favourites);
++	print_count("Attached files", files);
++	print_count("Folders, without shared folders", folder_count);
++	print_count("Shared folders", shares);
++	print_count("Items in shared folders", in_shares);
++	print_count("Items in shared folders, empty password (maybe hidden)", in_shares_no_password);
++	print_count("Shared folders that cannot be read (items not counted)", blob->shares_skipped);
++	print_count("Items shared by someone", from_others);
++	print_count("Items shared by someone, empty password (maybe hidden)", from_others_no_password);
++	print_count("Items with something that cannot be decrypted", undecrypted);
++
++	print_count("Equivalent domains", blob->equivalent_domains);
++	print_count("URL rules", blob->url_rules);
++	print_count("Sites to ignore", blob->never_urls);
++	print_count("Form fill profiles (old format)", blob->form_fills);
++
++	while (folder_count)
++		free(folders[--folder_count]);
++	free(folders);
++	session_free(session);
++	if (!blob->complete) {
++		error_msg("The vault data has no end mark, so items can be missing from these numbers.");
++		blob_free(blob);
++		return 1;
++	}
++	blob_free(blob);
++	return 0;
++}
+diff --git a/cmd-export.c b/cmd-export.c
+index 8fca56c..9b7667b 100644
+--- a/cmd-export.c
++++ b/cmd-export.c
+@@ -120,6 +120,9 @@ void print_csv_field(struct account *account, const char *field_name,
+ 	OUTPUT_FIELD("last_touch", account->last_touch, is_last);
+ 	OUTPUT_FIELD("last_modified_gmt", account->last_modified_gmt, is_last);
+ 	OUTPUT_FIELD("attachpresent", bool_str(account->attachpresent), is_last);
++	OUTPUT_FIELD("totp", account->totp, is_last);
++	OUTPUT_FIELD("autologin", bool_str(account->autologin), is_last);
++	OUTPUT_FIELD("never_autofill", bool_str(account->never_autofill), is_last);
+ 
+ 	if (!strcmp(field_name, "grouping")) {
+ 		if (account->share) {
+@@ -205,6 +208,15 @@ int cmd_export(int argc, char **argv)
+ 
+ 	init_all(sync, key, &session, &blob);
+ 
++	list_for_each_entry(field_sel, &field_list, list) {
++		if (blob->local_version &&
++		    (!strcmp(field_sel->name, "totp") ||
++		     !strcmp(field_sel->name, "autologin") ||
++		     !strcmp(field_sel->name, "never_autofill")))
++			die("The local vault copy was changed here and lacks field %s. Log out, log in and try again.",
++			    field_sel->name);
++	}
++
+ 	/* reprompt once if any one account is password protected */
+ 	list_for_each_entry(account, &blob->account_head, list) {
+ 		if (account->pwprotect) {
+@@ -232,7 +244,7 @@ int cmd_export(int argc, char **argv)
+ 		if (!strcmp(account->url, "http://group"))
+ 			continue;
+ 
+-		const char *reported[6];
++		const char *reported[7];
+ 		size_t reported_count = 0;
+ 
+ 		list_for_each_entry(field_sel, &field_list, list) {
+diff --git a/cmd-login.c b/cmd-login.c
+index 27b2272..99fae9a 100644
+--- a/cmd-login.c
++++ b/cmd-login.c
+@@ -52,6 +52,7 @@ int cmd_login(int argc, char **argv)
+ 		{"trust", no_argument, NULL, 't'},
+ 		{"plaintext-key", no_argument, NULL, 'P'},
+ 		{"force", no_argument, NULL, 'f'},
++		{"once", no_argument, NULL, '1'},
+ 		{"color", required_argument, NULL, 'C'},
+ 		{0, 0, 0, 0}
+ 	};
+@@ -60,6 +61,7 @@ int cmd_login(int argc, char **argv)
+ 	bool trust = false;
+ 	bool plaintext_key = false;
+ 	bool force = false;
++	bool once = false;
+ 	char *username;
+ 	_cleanup_free_ char *error = NULL;
+ 	_cleanup_free_ char *password = NULL;
+@@ -79,6 +81,9 @@ int cmd_login(int argc, char **argv)
+ 		case 'f':
+ 			force = true;
+ 			break;
++		case '1':
++			once = true;
++			break;
+ 		case 'C':
+ 			terminal_set_color_mode(
+ 				parse_color_mode_string(optarg));
+@@ -111,6 +116,10 @@ int cmd_login(int argc, char **argv)
+ 		free(error);
+ 		error = NULL;
+ 		session = lastpass_login(username, hex, key, iterations, &error, trust);
++		if (once && !session_is_valid(session)) {
++			error_msg("%s", error ? error : "Login failed.");
++			return 1;
++		}
+ 	} while (!session_is_valid(session));
+ 
+ 	config_unlink("plaintext_key");
+diff --git a/cmd.h b/cmd.h
+index 6651272..3cff890 100644
+--- a/cmd.h
++++ b/cmd.h
+@@ -72,7 +72,7 @@ int edit_new_account(struct session *session,
+ #define color_usage "[--color=auto|never|always]"
+ 
+ int cmd_login(int argc, char **argv);
+-#define cmd_login_usage "login [--trust] [--plaintext-key [--force, -f]] " color_usage " USERNAME"
++#define cmd_login_usage "login [--trust] [--once] [--plaintext-key [--force, -f]] " color_usage " USERNAME"
+ 
+ int cmd_logout(int argc, char **argv);
+ #define cmd_logout_usage "logout [--force, -f] " color_usage
+@@ -110,6 +110,9 @@ int cmd_sync(int argc, char **argv);
+ int cmd_export(int argc, char **argv);
+ #define cmd_export_usage "export [--sync=auto|now|no] " color_usage " [--fields=FIELDLIST]"
+ 
++int cmd_count(int argc, char **argv);
++#define cmd_count_usage "count [--sync=auto|now|no] " color_usage
++
+ int cmd_share(int argc, char **argv);
+ #define cmd_share_usage "share subcommand sharename ..."
+ #endif
+diff --git a/lpass.1.txt b/lpass.1.txt
+index 96140ff..0bede4d 100644
+--- a/lpass.1.txt
++++ b/lpass.1.txt
+@@ -21,7 +21,7 @@ DESCRIPTION
+ several subcommands:
+ 
+ [verse]
+- lpass *login* [--trust] [--plaintext-key [--force, -f]] [--color=auto|never|always] USERNAME
++ lpass *login* [--trust] [--once] [--plaintext-key [--force, -f]] [--color=auto|never|always] USERNAME
+  lpass *logout* [--force, -f] [--color=auto|never|always]
+  lpass *passwd*
+  lpass *show* [--sync=auto|now|no] [--clip, -c] [--quiet, -q] [--expand-multi, -x] [--json, -j] [--all|--username|--password|--url|--notes|--field=FIELD|--id|--name|--attach=ATTACHID] [--basic-regexp, -G|--fixed-strings, -F] [--color=auto|never|always] {NAME|UNIQUEID}*
+@@ -36,6 +36,7 @@ several subcommands:
+  lpass *sync* [--background, -b] [--color=auto|never|always]
+  lpass *import* [--sync=auto|now|no] [--keep-dupes] [FILENAME]
+  lpass *export* [--sync=auto|now|no] [--color=auto|never|always] [--fields=FIELDLIST]
++ lpass *count* [--sync=auto|now|no] [--color=auto|never|always]
+  lpass *share* *userls* SHARE
+  lpass *share* *useradd* [--read-only=[true|false]] [--hidden=[true|false]] [--admin=[true|false]] SHARE USERNAME
+  lpass *share* *usermod* [--read-only=[true|false]] [--hidden=[true|false]] [--admin=[true|false]] SHARE USERNAME
+@@ -209,12 +210,16 @@ passwords to stdout (unencrypted) in CSV format.  The optional
+ following fields:
+ 
+   id, url, username, password, extra, name, fav, id, grouping, group,
+-  fullname, last_touch, last_modified_gmt, attachpresent
++  fullname, last_touch, last_modified_gmt, attachpresent, totp, autologin,
++  never_autofill
+ 
+ For each account field that cannot be decrypted, 'export' prints one error to
+ standard error (not one per column built from it), leaves those CSV cells empty
+ and exits with status 1.
+ 
++The 'count' subcommand prints how many items of each kind the vault holds.
++It prints numbers only, and does not report the items to the server as opened.
++
+ The 'import' subcommand does the reverse: accounts from an unencrypted
+ CSV file are uploaded to the server.
+ 
+diff --git a/lpass.c b/lpass.c
+index c50ffb8..a7b6aa5 100644
+--- a/lpass.c
++++ b/lpass.c
+@@ -70,6 +70,7 @@ static struct {
+ 	CMD(status),
+ 	CMD(sync),
+ 	CMD(export),
++	CMD(count),
+ 	CMD(import),
+ 	CMD(share)
+ };
+diff --git a/util.c b/util.c
+index 8773e37..8170a9e 100644
+--- a/util.c
++++ b/util.c
+@@ -134,11 +134,15 @@ static _printf_(1, 0) void print_error(const char *err, va_list params, bool san
+ 	terminal_fprintf(stderr, TERMINAL_FG_RED TERMINAL_BOLD "Error" TERMINAL_RESET ": %s\n", message);
+ }
+ 
++bool messages_off;
++
+ void warning_msg(const char *err, ...)
+ {
+ 	char message[4096];
+ 	va_list params;
+ 
++	if (messages_off)
++		return;
+ 	va_start(params, err);
+ 	vsnprintf(message, sizeof(message), err, params);
+ 	va_end(params);
+@@ -151,6 +155,8 @@ void error_msg(const char *err, ...)
+ {
+ 	va_list params;
+ 
++	if (messages_off)
++		return;
+ 	va_start(params, err);
+ 	print_error(err, params, true);
+ 	va_end(params);
+diff --git a/util.h b/util.h
+index 0132e30..9babf06 100644
+--- a/util.h
++++ b/util.h
+@@ -55,6 +55,8 @@ static inline void freep(void *p) {
+ 
+ void warn(const char *err, ...) _printf_(1, 2);
+ void warn_errno(const char *err, ...) _printf_(1, 2);
++/* drops warning_msg() and error_msg(), which can name a form field; die() still prints */
++extern bool messages_off;
+ void error_msg(const char *err, ...) _printf_(1, 2);
+ /* like warn(), for text that may come from the vault: strips control characters */
+ void warning_msg(const char *err, ...) _printf_(1, 2);
