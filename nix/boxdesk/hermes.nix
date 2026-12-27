@@ -28,6 +28,8 @@
   # Herdr's socket alone, for Hermes: the gateway mounts this folder over ~/.config/herdr (in its
   # 20-hidden.conf), so it reaches Herdr without seeing the rest of that folder, such as
   # session-history.json. systemd-socket-proxyd passes each connection on to Herdr's own socket.
+  # hermes-gateway Requires this socket and won't start without its folder: tell the hermes session
+  # before renaming or removing either.
   systemd.user.sockets.hermes-herdr = {
     Unit.Description = "Herdr's socket for Hermes, without the rest of ~/.config/herdr";
     Socket = {
