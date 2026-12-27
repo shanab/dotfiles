@@ -14,9 +14,8 @@
 #   form             PermissionRequest AskUserQuestion only, waits up to a day for the owner
 #
 # Every command ends in `2>/dev/null || true`: an older or missing desk must never make
-# UserPromptSubmit fail, which would refuse the owner's message in every session. Tool events
-# always have a matcher, never `*` or empty, and never name ExitPlanMode: Claude Code hides the
-# plan sidebar otherwise.
+# UserPromptSubmit fail, which would refuse the owner's message in every session. No matcher
+# names ExitPlanMode: a hook on it turns off Claude Code's plan sidebar.
 set -euo pipefail
 
 settings="$HOME/.claude/settings.json"

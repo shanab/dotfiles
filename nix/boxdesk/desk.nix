@@ -61,7 +61,6 @@ in
   # Desk's hands: the only part of Desk that touches Herdr and wakes agents (`agents wake`), so
   # desk.service keeps its sandbox without them. Unix sockets only, no network; it writes only its
   # own state (hands.sock) and the agents' parked list. agents recognises it by this unit's cgroup.
-  # Not started at login yet (no WantedBy): Desk's session switches it on when phase 2 is installed.
   systemd.user.services.desk-hands = {
     Unit = {
       Description = "desk hands: Herdr and waking agents, for desk.service";
@@ -100,5 +99,6 @@ in
       UnsetEnvironment = [ "SSH_AUTH_SOCK" "DBUS_SESSION_BUS_ADDRESS" "WAYLAND_DISPLAY" "DISPLAY" "HYPRLAND_INSTANCE_SIGNATURE" ];
       Environment = [ "PATH=/usr/local/bin:/usr/bin:/bin" ];
     };
+    Install.WantedBy = [ "default.target" ];
   };
 }
