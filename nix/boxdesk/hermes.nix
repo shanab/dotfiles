@@ -1,5 +1,6 @@
-# Hermes Agent on boxdesk, on trial (~/src/ai/hermes, a private repo). Hermes writes and rewrites
-# its own hermes-gateway.service, so it isn't declared here: only the unit's drop-in folder is ours.
+# Hermes Agent on boxdesk, on trial; its runtime is set up by ~/src/ai/hermes (a private repo):
+# hermes/setup apply. Hermes writes and rewrites its own hermes-gateway.service, so it isn't
+# declared here: only the unit's drop-in folder is ours.
 { config, ... }:
 
 {
