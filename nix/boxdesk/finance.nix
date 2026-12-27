@@ -1,12 +1,12 @@
 # finance-tracker on boxdesk (moved from boxai 2026-12-16, homelab
 # docs/boxdesk-consolidation-spec.md, phase 3; design in docs/private-repos-backup-spec.md,
 # section 4.1): the daily bank sync, the API and the dashboard, as user units. The app lives in
-# ~/src/finance-tracker (a private repo, not this one); these units only run it. Both servers
+# ~/src/money (a private repo, not this one); these units only run it. Both servers
 # listen on loopback; `finance` opens the dashboard.
 { config, lib, ... }:
 
 let
-  repo = "${config.home.homeDirectory}/src/finance-tracker";
+  repo = "${config.home.homeDirectory}/src/money";
   dotfiles = "${config.home.homeDirectory}/src/dotfiles";
   # boxdesk-notify for the app's notices; mise's node for next
   path = lib.concatStringsSep ":" [

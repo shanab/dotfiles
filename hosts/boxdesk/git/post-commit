@@ -1,6 +1,6 @@
 #!/bin/sh
 # Push each new commit on a tracking branch to its hub (origin = ~/git/<repo>.git on boxdesk).
-# Linked into ~/src/homelab and ~/src/finance-tracker (.git/hooks/post-commit) by every
+# Linked into ~/src/homelab and ~/src/money (.git/hooks/post-commit) by every
 # `boxdesk apply home` (nix/boxdesk/git.nix). Homelab docs/private-repos-backup-spec.md, 4.2;
 # the hubs moved from boxai in docs/boxdesk-consolidation-spec.md (decision 3).
 # Never blocks or undoes a commit: if the push fails, it says so and the commit stays local.

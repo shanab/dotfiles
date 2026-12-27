@@ -9,7 +9,7 @@
 # the repo.
 set -euo pipefail
 
-REPO=${FINANCE_REPO:-$HOME/src/finance-tracker}
+REPO=${FINANCE_REPO:-$HOME/src/money}
 CLI=$REPO/.venv/bin/finance-tracker
 
 [[ -x $CLI ]] || { echo "finance-tracker: $CLI is missing; run 'make install' in $REPO" >&2; exit 1; }

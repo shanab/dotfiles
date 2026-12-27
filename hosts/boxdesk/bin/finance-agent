@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# finance-agent: Ahmed's finance agent, a Claude Code session in ~/src/finance-tracker on boxdesk.
+# finance-agent: Ahmed's finance agent, a Claude Code session in ~/src/money on boxdesk.
 #
 #   finance-agent          resume its last conversation, or start the first one
 #   finance-agent --new    start a new conversation
@@ -10,7 +10,7 @@
 # docs/boxdesk-consolidation-spec.md, phase 3.
 set -euo pipefail
 
-REPO=${FINANCE_REPO:-$HOME/src/finance-tracker}
+REPO=${FINANCE_REPO:-$HOME/src/money}
 [[ -f $REPO/CLAUDE.md && -f $REPO/.claude/settings.json ]] ||
   { echo "finance-agent: no CLAUDE.md or .claude/settings.json in $REPO" >&2; exit 1; }
 # shellcheck source=/dev/null

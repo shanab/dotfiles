@@ -17,7 +17,7 @@ let
   hook = lib.escapeShellArg "${home}/src/dotfiles/hosts/boxdesk/git/post-commit";
   repos = [
     "homelab"
-    "finance-tracker"
+    "money" # ~/src/money; its hub keeps the name finance-tracker.git
   ];
   link = repo: ''
     git_dir=${lib.escapeShellArg "${home}/src/${repo}/.git"}
