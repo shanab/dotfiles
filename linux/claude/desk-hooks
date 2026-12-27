@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# Register Desk's Claude Code hooks and permissions in ~/.claude/settings.json (~/src/ai/desk,
+# docs/plan.md, phases 2 and 3). Safe to rerun: entries already there are left alone; nothing else
+# in the file changes.
+#
+#   desk-hooks           phase 2: note, rule, remind, and the allow rules
+#   desk-hooks --form    also phase 3: Desk shows AskUserQuestion and sends the answer back
+#
+#   note    (async)  Stop, StopFailure, UserPromptSubmit, SessionEnd, Notification permission_prompt,
+#                    PostToolUse AskUserQuestion, PermissionRequest for tools that ask: writes down
+#                    what happened and prints nothing, so it never decides anything
+#   rule             SessionStart: tells the session how to use Desk
+#   remind           UserPromptSubmit: Desk's reminders for this session
+#   form             PermissionRequest AskUserQuestion only, waits up to a day for the owner
+#
+# Every command ends in `2>/dev/null || true`: an older or missing desk must never make
+# UserPromptSubmit fail, which would refuse the owner's message in every session. Tool events
+# always have a matcher, never `*` or empty, and never name ExitPlanMode: Claude Code hides the
+# plan sidebar otherwise.
+set -euo pipefail
+
+settings="$HOME/.claude/settings.json"
+# shellcheck disable=SC2016 # written as is; Claude Code's shell expands it
+desk='$HOME/.local/bin/desk'
+
+form=
+case "${1:-}" in
+  "") ;;
+  --form) form=1 ;;
+  *) sed -n '2,8p' "$0" >&2; exit 2 ;;
+esac
+
+if [[ ! -e $HOME/.local/bin/desk ]]; then
+  echo "desk-hooks: ~/.local/bin/desk has no program behind it yet (desk setup apply); skipping"
+  exit 0
+fi
+
+mkdir -p "$(dirname "$settings")"
+[[ -f $settings ]] || echo '{}' >"$settings"
+jq empty "$settings" # refuse to touch a file that isn't valid JSON
+
+tmp=$(mktemp)
+trap 'rm -f "$tmp"' EXIT
+jq --arg desk "$desk" --arg form "$form" '
+  def cmd($sub): "\($desk) \($sub) 2>/dev/null || true";
+  def ensure_hook($event; $matcher; $hook):
+    if ([.hooks[$event][]? | select((.matcher // "") == $matcher) | .hooks[]?.command] | index($hook.command)) then .
+    else .hooks[$event] += [(if $matcher == "" then {} else {matcher: $matcher} end) + {hooks: [$hook]}]
+    end;
+  def note: {type: "command", command: cmd("note"), async: true, timeout: 10};
+  def ensure_allow($rule):
+    if ((.permissions.allow // []) | index($rule)) then . else .permissions.allow += [$rule] end;
+
+  ensure_hook("Stop"; ""; note)
+  | ensure_hook("StopFailure"; ""; note)
+  | ensure_hook("UserPromptSubmit"; ""; note)
+  | ensure_hook("SessionEnd"; ""; note)
+  | ensure_hook("Notification"; "permission_prompt"; note)
+  | ensure_hook("PostToolUse"; "AskUserQuestion"; note)
+  | ensure_hook("PermissionRequest"; "Bash|Edit|Write|NotebookEdit|WebFetch|mcp__.*"; note)
+  | ensure_hook("SessionStart"; ""; {type: "command", command: cmd("rule"), timeout: 5})
+  | ensure_hook("UserPromptSubmit"; ""; {type: "command", command: cmd("remind"), timeout: 2})
+  | (if $form == "1" then
+      ensure_hook("PermissionRequest"; "AskUserQuestion"; {type: "command", command: cmd("form"), timeout: 86400})
+    else . end)
+  | ensure_allow("Bash(desk ask:*)")
+  | ensure_allow("Bash(desk step:*)")
+  | ensure_allow("Bash(desk done:*)")
+  | ensure_allow("Bash(desk list:*)")
+  | ensure_allow("Bash(desk import:*)")
+  | ensure_allow("Bash(desk send:*)")
+' "$settings" >"$tmp"
+
+if cmp -s "$tmp" "$settings"; then
+  echo "desk-hooks: already registered"
+else
+  cp "$settings" "$settings.bak-desk-hooks"
+  install -m 600 "$tmp" "$settings"
+  echo "desk-hooks: registered (previous file: $settings.bak-desk-hooks)"
+fi
