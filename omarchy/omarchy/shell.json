@@ -70,7 +70,10 @@
       ],
       "right": [
         {
-          "id": "omarchy.tray"
+          "id": "omarchy.tray",
+          "pinned": [
+            "tailscale"
+          ]
         },
         {
           "id": "omarchy.indicators",
