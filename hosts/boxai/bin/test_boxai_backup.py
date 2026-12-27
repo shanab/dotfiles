@@ -60,7 +60,7 @@ class Base(unittest.TestCase):
         self.home = self.dir / "home"
         for path in ("git/homelab.git/objects", "src/homelab/docs", "src/finance-tracker/data/backups",
                      "src/finance-tracker/.venv/lib", "src/finance-tracker/apps/web/node_modules/x",
-                     "src/finance-tracker/apps/web/.next", ".config/finance-tracker"):
+                     "src/finance-tracker/apps/web/.next", "src/money/data", ".config/finance-tracker"):
             (self.home / path).mkdir(parents=True)
         self.write("src/finance-tracker/.env", "LLM_CATEGORIZER_DISABLED=1\n")
         self.write("src/finance-tracker/secrets.local.txt", "x\n")
@@ -68,6 +68,8 @@ class Base(unittest.TestCase):
         self.write("src/finance-tracker/apps/web/node_modules/x/index.js", "js")
         self.write("src/finance-tracker/apps/web/.next/build", "built")
         self.write("src/finance-tracker/data/backups/finance.db.boxai-2026-11-29", "old")
+        self.write("src/money/.env", "LLM_CATEGORIZER_DISABLED=1\n")
+        self.write("src/money/data/finance.db", "live")
         self.write("src/homelab/docs/boxai.md", "# boxai\n")
         self.write("git/homelab.git/HEAD", "ref: refs/heads/main\n")
         self.write(".config/finance-tracker/enable-banking.pem", "key")
@@ -133,7 +135,7 @@ class WithFakes(Base):
         self.assertIn("--files-from-verbatim", call["args"])
         self.assertEqual(call["args"][call["args"].index("--exclude-file") + 1], str(LISTS / "excludes.txt"))
         self.assertEqual(call["files"], [str(self.home / p) for p in
-                                         ("git", "src/homelab", "src/finance-tracker", ".config/finance-tracker")]
+                                         ("git", "src/homelab", "src/finance-tracker", "src/money", ".config/finance-tracker")]
                          + [str(self.stage)])
         self.assertEqual(call["staged"], ["finance.db"])
         self.assertEqual(call["stage_mode"], "0o700")
@@ -277,12 +279,12 @@ class WithRealRestic(Base):
         h = str(self.home)
         for kept in ("/src/finance-tracker/.env", "/src/finance-tracker/secrets.local.txt",
                      "/src/finance-tracker/data/backups/finance.db.boxai-2026-11-29", "/git/homelab.git/HEAD",
-                     "/src/homelab/docs/boxai.md", "/.config/finance-tracker/enable-banking.pem"):
+                     "/src/homelab/docs/boxai.md", "/.config/finance-tracker/enable-banking.pem", "/src/money/.env"):
             self.assertIn(h + kept, paths)
         self.assertIn(str(self.stage / "finance.db"), paths)
         for dropped in ("/src/finance-tracker/.venv/lib/big.so", "/src/finance-tracker/apps/web/node_modules/x/index.js",
                         "/src/finance-tracker/apps/web/.next/build", "/src/finance-tracker/data/finance.db",
-                        "/src/finance-tracker/data/finance.db-wal"):
+                        "/src/finance-tracker/data/finance.db-wal", "/src/money/data/finance.db"):
             self.assertNotIn(h + dropped, paths)
 
         target = self.dir / "restore"

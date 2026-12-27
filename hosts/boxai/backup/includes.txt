@@ -1,7 +1,11 @@
 # What boxai-backup sends to restic: paths under $HOME, one per line. Every one must exist;
 # a missing path stops the backup. boxai-backup adds a checked copy of finance-tracker's
 # database (the live file is excluded in excludes.txt).
+# boxai is retired and nothing runs this list now. src/finance-tracker no longer exists (renamed to
+# src/money), so a run would stop at it; it stays until the owner says to remove it. boxai-backup's
+# database path (DB) still names the old folder too: point it at src/money when the backup moves to boxdesk.
 git                       # the bare hubs: homelab.git, finance-tracker.git
 src/homelab               # working copy, uncommitted work included
 src/finance-tracker       # working copy, with .env and secrets.local.txt
+src/money                 # the same working copy, renamed from finance-tracker on 2026-12-27
 .config/finance-tracker   # the Enable Banking key and certificate, notice state

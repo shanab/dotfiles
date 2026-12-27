@@ -16,3 +16,5 @@ __pycache__
 # finance-tracker's live database: boxai-backup takes a consistent, checked copy instead
 $HOME/src/finance-tracker/data/finance.db
 $HOME/src/finance-tracker/data/finance.db-*
+$HOME/src/money/data/finance.db
+$HOME/src/money/data/finance.db-*
