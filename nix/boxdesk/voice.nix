@@ -8,22 +8,15 @@
 let
   dotfiles = "${config.home.homeDirectory}/src/dotfiles";
   link = path: config.lib.file.mkOutOfStoreSymlink "${dotfiles}/${path}";
-  # Multilingual, 488 MB: 6 s for a 21-second message on boxai (spec, section 9); boxdesk has more cores.
-  # Pinned to the Hugging Face commit whose file has this SHA-256.
-  ggml-small = pkgs.fetchurl {
-    name = "ggml-small.bin";
-    url = "https://huggingface.co/ggerganov/whisper.cpp/resolve/5359861c739e955e79d9a303bcbc70fb988958b1/ggml-small.bin";
-    sha256 = "1be3a9b2063867b937e64e2ec7483364a79917e157fa98c5d94b5c1fffea987b";
-  };
+  whisper = import ./whisper.nix { inherit pkgs; };
 in
 {
   home.packages = [
-    # whisper-cli. SDL only serves the microphone examples (stream, command, talk-llama).
-    (pkgs.whisper-cpp.override { withSDL = false; })
+    whisper.whisper # whisper-cli, shared with desk.nix (whisper.nix)
   ];
 
   home.file = {
-    ".local/share/whisper.cpp/ggml-small.bin".source = ggml-small;
+    ".local/share/whisper.cpp/ggml-small.bin".source = whisper.model;
     ".local/bin/boxdesk-discord-voice".source = link "hosts/boxdesk/discord/hook/boxdesk-discord-voice";
   };
 }

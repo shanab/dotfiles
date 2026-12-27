@@ -1,0 +1,60 @@
+# Desk on boxdesk: the owner's list and, step by step, the way to talk to the agents, in place of
+# Discord (~/src/ai/desk, a private repo; docs/plan.md, phase 1). One Rust program on
+# 127.0.0.1:3130; Tailscale Serve puts it on the tailnet (port 8444, run once by the owner with sudo).
+# `desk setup apply` in that repo copies the built program to ~/.local/share/desk/bin, so a build
+# never touches the running one; until that copy exists the service stays off.
+{ config, pkgs, ... }:
+
+let
+  whisper = import ./whisper.nix { inherit pkgs; };
+in
+{
+  home.file.".local/bin/desk".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.local/share/desk/bin/desk";
+
+  systemd.user.services.desk = {
+    Unit = {
+      Description = "desk: the owner's list on 127.0.0.1:3130";
+      ConditionPathExists = "%h/.local/share/desk/bin/desk";
+      # The sandbox below binds these; without them it would fail and retry every 5 s for ever.
+      ConditionPathIsDirectory = [ "%h/.config/desk" "%h/.local/state/desk" ];
+      StartLimitIntervalSec = 0;
+    };
+    Service = {
+      ExecStart = "%h/.local/share/desk/bin/desk serve";
+      # On purpose: Desk lets a connection in only when it comes from root, that is from Tailscale
+      # Serve, and looks that up in /proc/net/tcp. Inside this sandbox every other user shows there
+      # as nobody; opened by systemd outside it and handed over as standard input, the real ones show.
+      StandardInput = "file:/proc/net/tcp";
+      StandardOutput = "journal";
+      StandardError = "journal";
+      Restart = "always";
+      RestartSec = 5;
+      # Outside app.slice, where systemd-oomd may close anything. Desk stays under 100 MB; whisper
+      # runs inside it for a few seconds at a time and needs about 1.3 GB.
+      Slice = "background.slice";
+      MemoryMax = "1536M";
+      MemorySwapMax = "512M";
+      OOMPolicy = "continue";
+      # The sandbox: the home folder is hidden but for Desk's own folders, so whisper and its model
+      # come by store path (the links in the home folder don't resolve in here).
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      PrivateTmp = true;
+      ProtectHome = "tmpfs";
+      LockPersonality = true;
+      RestrictSUIDSGID = true;
+      CapabilityBoundingSet = "";
+      BindPaths = [ "%h/.local/share/desk" "%h/.local/state/desk" ];
+      BindReadOnlyPaths = [ "%h/.config/desk" "%h/.local/share/desk/bin" ];
+      InaccessiblePaths = [ "-/usr/bin/systemd-run" "-/dev/tpmrm0" "-/dev/tpm0" "-/var/log/journal" "-/run/log/journal" ];
+      UnsetEnvironment = [ "SSH_AUTH_SOCK" "DBUS_SESSION_BUS_ADDRESS" "WAYLAND_DISPLAY" "DISPLAY" "HYPRLAND_INSTANCE_SIGNATURE" ];
+      Environment = [
+        "PATH=/usr/local/bin:/usr/bin:/bin"
+        "DESK_WHISPER=${whisper.whisper}/bin/whisper-cli"
+        "DESK_WHISPER_MODEL=${whisper.model}"
+      ];
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+}
