@@ -15,4 +15,5 @@ Rules:
 
 - Only the sessions in `WAKERS` (in `~/src/dotfiles/hosts/boxdesk/bin/agents`) and the owner may wake. If it refuses, tell the owner or ask one of the sessions it names. Don't open the session another way (`claude --resume`, `herdr agent start`).
 - Wake a session only when you have work for it now. It closes again after a day without use.
+- Desk wakes a session too, when the owner writes to it there (every session but proton), so a session you find open again may have been woken that way.
 - If it says the session isn't ready, its tab is showing a question. That is for the owner to answer.

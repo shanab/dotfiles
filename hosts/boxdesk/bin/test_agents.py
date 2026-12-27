@@ -109,11 +109,12 @@ class Base(unittest.TestCase):
         root = pathlib.Path(tmp.name)
         self.projects, self.state = root / "projects", root / "state"
         self.herdr = FakeHerdr(self)
+        self.unit = "app-ghostty.scope"
         self.screens = {}
         clock = iter(range(10 ** 6))
         for name, value in {
             "PROJECTS": self.projects, "STATE": self.state, "herdr": self.herdr, "herdr_running": lambda: True,
-            "proc_table": lambda: dict(self.herdr.procs), "screen": lambda pane, lines=60: self.screens.get(pane, EMPTY),
+            "proc_table": lambda: dict(self.herdr.procs), "own_unit": lambda: self.unit, "screen": lambda pane, lines=60: self.screens.get(pane, EMPTY),
         }.items():
             p = mock.patch.object(agents, name, value)
             p.start()
@@ -239,6 +240,15 @@ class Park(Base):
         self.assertEqual(self.run_cmd("park", "new", tty=True)[0], 0)
         self.assertEqual(list(self.parked()), ["new"])
 
+    def test_desk_parks_only_its_test_agent_by_name(self):
+        desk = self.herdr.add("desk", "/p/desk", 1)
+        self.herdr.add("desk-test", "/p/desk-test", 1)
+        self.herdr.add("money", "/p/money", 1)
+        env = {"CLAUDECODE": "1", "HERDR_ENV": "1", "HERDR_PANE_ID": desk}
+        self.assertIn("only the owner", self.run_cmd("park", "money", env=env)[0])
+        self.assertEqual(self.run_cmd("park", "desk-test", env=env)[0], 0)
+        self.assertEqual(list(self.parked()), ["desk-test"])
+
 
 class Wake(Base):
     def setUp(self):
@@ -266,6 +276,17 @@ class Wake(Base):
         self.assertIn("this caller may not", self.run_cmd("wake", "old", env={"CLAUDECODE": "1", "HERDR_ENV": ""})[0])
         self.assertEqual(self.herdr.did("agent", "start"), [])
         self.assertEqual(self.run_cmd("wake", "old", tty=True)[0], 0)
+
+    def test_desk_hands_wakes_by_its_unit_but_not_proton(self):
+        self.unit = "desk-hands.service"
+        self.assertEqual(self.run_cmd("wake", "old")[0], 0)  # a service: no terminal, not Claude
+        self.assertFalse(agents.may_wake("desk-hands", "proton"))
+        self.assertTrue(agents.may_wake("desk-hands", "money"))
+
+    def test_a_name_in_the_environment_is_not_a_unit(self):
+        rc, *_ = self.run_cmd("wake", "old", env={"CLAUDECODE": "", "HERDR_ENV": "", "INVOCATION_ID": "x",
+                                                   "SYSTEMD_UNIT": "desk-hands.service"})
+        self.assertIn("this caller may not", rc)
 
     def test_a_waker_can_be_limited_to_named_sessions(self):
         with mock.patch.object(agents, "WAKERS", {"brain": "*", "hermes": {"books"}}):

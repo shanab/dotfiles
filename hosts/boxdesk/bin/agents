@@ -6,7 +6,7 @@ Home Manager links it to ~/.local/bin/agents (dotfiles hosts/boxdesk/bin/, nix/b
   agents list                what is open (and for how long unused) and what is parked
   agents park --idle         park every session unused for more than 24 hours (hourly timer)
   agents park --idle --dry-run   say what it would do, change nothing
-  agents park NAME           park one session now, however recent (only the owner, from a terminal)
+  agents park NAME           park one session now, however recent (the owner from a terminal; see PARKERS)
   agents wake NAME           open a parked session again in its own tab, with its conversation
 
 Parking types /exit, so Claude closes the normal way. The Herdr tab stays, and the conversation
@@ -15,7 +15,9 @@ answer, running a job, holding a scheduled task, or has text typed but not sent;
 that can't be read.
 
 Waking is by session ID, never `claude -c`, which takes the newest conversation in the folder.
-Only the owner (a terminal) and the sessions in WAKERS may wake. That prevents accidents; it is no
+Only the owner (a terminal) and the callers in WAKERS may wake: sessions by name, and Desk's
+desk-hands.service by its systemd unit (UNITS), so Desk wakes an agent when the owner writes to it
+there. That prevents accidents; it is no
 security boundary, since every session runs as the same user. Waking only opens the session: the
 waker then sends its message the usual way (SendMessage), so it arrives marked as coming from
 another session and not as if the owner had typed it.
@@ -35,7 +37,14 @@ import time
 
 IDLE_HOURS = 24
 KEEP = {"brain", "dotfiles", "homelab", "discord"}  # never closed by the timer
-WAKERS = {"brain": "*"}  # session name -> "*" or the set of names it may wake
+# caller -> "*" or the set of names it may wake; a caller is a session name or a name from UNITS
+WAKERS = {"brain": "*", "desk-hands": "*"}
+NOT_WOKEN_BY = {"desk-hands": {"proton"}}  # exceptions to a "*" above
+# session name -> the sessions it may park by name, besides the owner: Desk's own throwaway agent
+PARKERS = {"desk": {"desk-test"}}
+# systemd user units whose programs are callers, recognised by their cgroup, not by anything in
+# the environment that a program could set
+UNITS = {"desk-hands.service": "desk-hands"}
 
 HOME = pathlib.Path.home()
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "agents"
@@ -374,8 +383,21 @@ def pane_for(rec):
 
 # --- who is asking -----------------------------------------------------------------------------------
 
+def own_unit():
+    """The systemd unit this process runs in, from its cgroup, or None."""
+    try:
+        line = pathlib.Path("/proc/self/cgroup").read_text().splitlines()[0]
+    except (OSError, IndexError):
+        return None
+    return line.rsplit("/", 1)[-1] or None
+
+
 def caller(agents):
-    """"owner" at a terminal, the session's name inside Claude in Herdr, or None."""
+    """A name from UNITS for those units, "owner" at a terminal, the session's name inside Claude
+    in Herdr, or None."""
+    unit = own_unit()
+    if unit in UNITS:
+        return UNITS[unit]
     if not os.environ.get("CLAUDECODE"):
         return "owner" if sys.stdin.isatty() else None
     if os.environ.get("HERDR_ENV") != "1":
@@ -390,8 +412,14 @@ def caller(agents):
 def may_wake(who, name):
     if who == "owner":
         return True
+    if name in NOT_WOKEN_BY.get(who, ()):
+        return False
     allowed = WAKERS.get(who, ())
     return allowed == "*" or name in allowed
+
+
+def may_park(who, name):
+    return who == "owner" or name in PARKERS.get(who, ())
 
 
 # --- commands ------------------------------------------------------------------------------------------
@@ -400,7 +428,7 @@ def cmd_park(args):
     now = time.time()
     agents = claude_agents()
     if args.name:
-        if caller(agents) != "owner":
+        if not may_park(caller(agents), args.name):
             sys.exit("agents: only the owner parks a session by name, from a terminal")
         chosen = [a for a in agents if display(a) == args.name]
         if len(chosen) != 1:

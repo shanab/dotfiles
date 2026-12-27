@@ -18,6 +18,7 @@
 #                    (Claude's default is 30 days, too short for sessions parked by `agents`)
 #   trust            every git repo in ~/src trusted (../bin/claude-trust --all; zsh does new ones)
 #   brain            second-brain hooks + permissions  ./brain-hooks (where ~/.local/bin/brain exists)
+#   desk             Desk's hooks + permissions        ./desk-hooks (where ~/.local/bin/desk has a program)
 #
 # The tools themselves (playwright-cli, chrome-devtools, markitdown, pandoc) come from
 # ../mise/config.toml. Login (`claude`, then /login) is separate and done by hand.
@@ -91,6 +92,9 @@ jq --arg m "$model" --arg s "$scratch" '.model = $m | .remoteControlAtStartup = 
 
 say "second brain hooks"
 "$(dirname "$0")/brain-hooks"
+
+say "Desk hooks"
+"$(dirname "$0")/desk-hooks"
 
 say "done"
 claude plugin list 2>/dev/null | sed -n '1,40p'
