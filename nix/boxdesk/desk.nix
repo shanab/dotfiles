@@ -57,4 +57,48 @@ in
     };
     Install.WantedBy = [ "default.target" ];
   };
+
+  # Desk's hands: the only part of Desk that touches Herdr and wakes agents (`agents wake`), so
+  # desk.service keeps its sandbox without them. Unix sockets only, no network; it writes only its
+  # own state (hands.sock) and the agents' parked list. agents recognises it by this unit's cgroup.
+  # Not started at login yet (no WantedBy): Desk's session switches it on when phase 2 is installed.
+  systemd.user.services.desk-hands = {
+    Unit = {
+      Description = "desk hands: Herdr and waking agents, for desk.service";
+      ConditionPathExists = "%h/.local/share/desk/bin/desk";
+      ConditionPathIsDirectory = [ "%h/.config/desk" "%h/.local/state/desk" ];
+      StartLimitIntervalSec = 0;
+    };
+    Service = {
+      ExecStart = "%h/.local/share/desk/bin/desk hands";
+      Restart = "always";
+      RestartSec = 5;
+      Slice = "background.slice";
+      MemoryMax = "128M";
+      MemorySwapMax = "64M";
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      PrivateTmp = true;
+      ProtectHome = "tmpfs";
+      PrivateNetwork = true;
+      RestrictAddressFamilies = "AF_UNIX";
+      LockPersonality = true;
+      RestrictSUIDSGID = true;
+      CapabilityBoundingSet = "";
+      BindPaths = [ "%h/.local/state/desk" "%h/.local/state/agents" ];
+      # Herdr's folder for its socket and config; agents and the folder it lives in; the
+      # conversations `agents wake` looks up.
+      BindReadOnlyPaths = [
+        "%h/.local/share/desk/bin"
+        "%h/.config/desk"
+        "%h/.config/herdr"
+        "%h/.local/bin/agents"
+        "%h/src/dotfiles/hosts/boxdesk/bin"
+        "%h/.claude/projects"
+      ];
+      InaccessiblePaths = [ "-/usr/bin/systemd-run" "-/dev/tpmrm0" "-/dev/tpm0" "-/var/log/journal" "-/run/log/journal" ];
+      UnsetEnvironment = [ "SSH_AUTH_SOCK" "DBUS_SESSION_BUS_ADDRESS" "WAYLAND_DISPLAY" "DISPLAY" "HYPRLAND_INSTANCE_SIGNATURE" ];
+      Environment = [ "PATH=/usr/local/bin:/usr/bin:/bin" ];
+    };
+  };
 }
