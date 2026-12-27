@@ -101,4 +101,50 @@ in
     };
     Install.WantedBy = [ "default.target" ];
   };
+
+  # Desk's look at Diwan's apps every five minutes (`desk apps`): it reads Diwan's registry and the
+  # folders of apps without a port, connects to 127.0.0.1 and to desk.sock, and writes nothing.
+  # No OnFailure: it ends with 1 while Desk is down, which would be a notice every five minutes;
+  # `desk setup` says when the last run failed. An app with a folder in the registry needs that
+  # folder in BindReadOnlyPaths too.
+  systemd.user.services.desk-apps = {
+    Unit = {
+      Description = "desk apps: how Diwan's apps are doing, for Desk";
+      ConditionPathExists = "%h/.local/share/desk/bin/desk";
+    };
+    Service = {
+      Type = "oneshot";
+      ExecStart = "%h/.local/share/desk/bin/desk apps";
+      TimeoutStartSec = 120;
+      Slice = "background.slice";
+      MemoryMax = "100M";
+      ProtectHome = "tmpfs";
+      ProtectSystem = "strict";
+      BindReadOnlyPaths = [
+        "%h/.local/share/desk/bin"
+        "-%h/.local/state/desk/desk.sock"
+        "%h/src/diwan/registry.json"
+        "-%h/src/ai/bike/site"
+      ];
+      InaccessiblePaths = [ "-%t" ];
+      PrivateTmp = true;
+      PrivateDevices = true;
+      NoNewPrivileges = true;
+      CapabilityBoundingSet = "";
+      RestrictAddressFamilies = [ "AF_UNIX" "AF_INET" ];
+      RestrictNamespaces = true;
+      RestrictSUIDSGID = true;
+      LockPersonality = true;
+      MemoryDenyWriteExecute = true;
+      SystemCallFilter = "@system-service";
+    };
+  };
+  systemd.user.timers.desk-apps = {
+    Unit.Description = "desk apps every five minutes";
+    Timer = {
+      OnBootSec = "2min";
+      OnUnitActiveSec = "5min";
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
 }

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""boxdesk-notify: one Discord DM to Ahmed from boxdesk's bot.
+"""boxdesk-notify: one Discord DM to Ahmed from boxdesk's bot, and the same notice on Desk.
 
   boxdesk-notify TITLE MESSAGE   a notice (finance-tracker's FINANCE_TRACKER_NOTIFY_CMD)
   boxdesk-notify --unit UNIT     a failed user unit: its result and last 10 journal lines,
@@ -7,7 +7,10 @@
 
 The bot token comes from the Discord plugin's .env, the recipient from its access.json
 (allowFrom must hold exactly one user id: Ahmed's). Mentions are off. The message text never
-goes to stdout, stderr or the journal. Exits 0 once Discord has accepted the message.
+goes to stdout, stderr or the journal. Desk gets the same text through `desk notify TITLE -` on
+standard input (at most 20 s); a failed unit's title says "failed", which Desk's ring looks for.
+Discord and Desk don't wait for each other's success: when one fails, the other still goes out.
+Exits 0 once at least one of them has accepted it.
 Linked by nix/boxdesk/agents.nix; moved from boxai-notify (homelab docs/boxdesk-consolidation-spec.md).
 """
 import json
@@ -26,6 +29,8 @@ JOURNAL_LINES = 10
 DISCORD_DIR = pathlib.Path(os.environ.get("BOXDESK_NOTIFY_DISCORD_DIR",
                                           pathlib.Path.home() / ".claude/channels/discord"))
 API = os.environ.get("BOXDESK_NOTIFY_API", "https://discord.com/api/v10").rstrip("/")
+DESK = pathlib.Path(os.environ.get("BOXDESK_NOTIFY_DESK", pathlib.Path.home() / ".local/bin/desk"))
+DESK_SECONDS = 20
 UNIT_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9:_.@\\-]{0,250}$")
 
 # What a journal line may hold that shouldn't reach Discord. Order matters: specific first.
@@ -78,6 +83,26 @@ def unit_message(unit, result, journal_lines):
         kept.insert(0, line)
         used += len(line) + 1
     return f"{head}\n```\n" + "\n".join(kept) + "\n```"
+
+
+def unit_desk_body(result, journal_lines):
+    """The failed unit's notice for Desk: its result and the redacted journal lines, no Markdown."""
+    lines = [fit(redact(line), 300) for line in journal_lines if line.strip()]
+    return fit("\n".join([f"Result: {result}", *lines]), LIMIT)
+
+
+def send_desk(title, body):
+    try:
+        p = subprocess.run([str(DESK), "notify", title, "-"], input=body, capture_output=True, text=True,
+                           timeout=DESK_SECONDS, check=False)
+    except FileNotFoundError:
+        raise Failure(f"Desk: {DESK} has no program behind it") from None
+    except PermissionError:
+        raise Failure(f"Desk: {DESK} can't be run") from None
+    except subprocess.TimeoutExpired:
+        raise Failure(f"Desk: no answer in {DESK_SECONDS} s") from None
+    if p.returncode != 0:
+        raise Failure(f"Desk: desk notify ended with {p.returncode}")
 
 
 def run(args):
@@ -171,17 +196,31 @@ def main(argv):
         unit = argv[1]
         if not UNIT_NAME.match(unit):
             raise Failure("not a unit name")
-        content = unit_message(unit, *unit_details(unit))
+        result, journal = unit_details(unit)
+        content = unit_message(unit, result, journal)
+        desk = (f"{unit} failed on boxdesk", unit_desk_body(result, journal))
     elif len(argv) == 2 and not argv[0].startswith("-"):
         content = notice_message(*argv)
         if not content:
             raise Failure("empty message")
+        desk = (argv[0].strip() or "boxdesk", argv[1].strip())
     else:
         print(__doc__.split("\n\n")[1], file=sys.stderr)
         return 2
-    send(content)
-    print(f"boxdesk-notify: sent a DM ({len(content)} characters)")
-    return 0
+    arrived = 0
+    try:
+        send(content)
+        print(f"boxdesk-notify: sent a DM ({len(content)} characters)")
+        arrived += 1
+    except Failure as failure:
+        print(f"boxdesk-notify: {failure}", file=sys.stderr)
+    try:
+        send_desk(*desk)
+        print("boxdesk-notify: on Desk")
+        arrived += 1
+    except Failure as failure:
+        print(f"boxdesk-notify: {failure}", file=sys.stderr)
+    return 0 if arrived else 1
 
 
 if __name__ == "__main__":

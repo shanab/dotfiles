@@ -61,6 +61,7 @@ class BoxaiNotify(unittest.TestCase):
         self.access([OWNER])
         self.bin = self.dir / "bin"
         self.bin.mkdir()
+        self.desk = self.dir / "no-desk"  # Desk isn't there unless a test makes it
         self.api = FakeDiscord()
         threading.Thread(target=self.api.serve_forever, daemon=True).start()
 
@@ -78,7 +79,7 @@ class BoxaiNotify(unittest.TestCase):
         script.chmod(0o755)
 
     def notify(self, *args, api=None):
-        env = dict(os.environ, BOXDESK_NOTIFY_DISCORD_DIR=str(self.discord_dir),
+        env = dict(os.environ, BOXDESK_NOTIFY_DISCORD_DIR=str(self.discord_dir), BOXDESK_NOTIFY_DESK=str(self.desk),
                    BOXDESK_NOTIFY_API=api or self.api.url, PATH=f"{self.bin}:{os.environ['PATH']}")
         return subprocess.run([sys.executable, str(NOTIFY), *args], capture_output=True, text=True,
                               env=env, timeout=60)
@@ -87,6 +88,18 @@ class BoxaiNotify(unittest.TestCase):
         messages = [r for r in self.api.requests if "/messages" in r["path"]]
         self.assertEqual(len(messages), 1, self.api.requests)
         return messages[0]["body"]
+
+    def fake_desk(self, code=0, sleep=0):
+        """A stand-in for `desk notify` that writes its arguments and standard input to a file."""
+        self.desk = self.bin / "desk"
+        self.desk_log = self.dir / "desk.json"
+        self.desk.write_text(f"#!{sys.executable}\nimport json, sys, time\ntime.sleep({sleep})\n"
+                             f"json.dump({{'args': sys.argv[1:], 'stdin': sys.stdin.read()}}, open({str(self.desk_log)!r}, 'w'))\n"
+                             f"sys.exit({code})\n")
+        self.desk.chmod(0o755)
+
+    def desk_got(self):
+        return json.loads(self.desk_log.read_text())
 
     def assertQuiet(self, run, *secrets):
         for text in (BOT_CRED, *secrets):
@@ -218,6 +231,57 @@ class BoxaiNotify(unittest.TestCase):
         run = self.notify("--unit", "--all")
         self.assertEqual(run.returncode, 1)
         self.assertEqual(self.api.requests, [])
+
+    # Desk
+
+    def test_should_put_a_notice_on_desk_too_when_desk_is_there(self):
+        self.fake_desk()
+        run = self.notify("Books: new issue", "The Economist is on the reMarkable.")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertEqual(self.desk_got(), {"args": ["notify", "Books: new issue", "-"],
+                                           "stdin": "The Economist is on the reMarkable."})
+        self.sent()
+
+    def test_should_send_a_failed_unit_to_desk_redacted_with_failed_in_the_title(self):
+        self.fake_desk()
+        self.fake("systemctl", "Result=exit-code\nExecMainStatus=1\n")
+        fake_secret = "hunter2" * 2  # built at run time so the pre-push check sees no password
+        self.fake("journalctl", f"login with password={fake_secret} failed\n")
+        run = self.notify("--unit", "finance-sync.service")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        got = self.desk_got()
+        self.assertEqual(got["args"], ["notify", "finance-sync.service failed on boxdesk", "-"])
+        self.assertIn("password=<redacted>", got["stdin"])
+        self.assertNotIn("hunter2", got["stdin"])
+
+    def test_should_still_go_to_desk_and_succeed_when_discord_refuses(self):
+        self.fake_desk()
+        self.api.responses = [(200, {"id": "555000111"}), (403, {"message": "Missing Access"})]
+        run = self.notify("t", "private words")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("HTTP 403", run.stderr)
+        self.assertEqual(self.desk_got()["stdin"], "private words")
+        self.assertQuiet(run, "private words")
+
+    def test_should_still_dm_and_succeed_when_desk_fails(self):
+        self.fake_desk(code=3)
+        run = self.notify("t", "private words")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("desk notify ended with 3", run.stderr)
+        self.sent()
+        self.assertQuiet(run, "private words")
+
+    def test_should_fail_when_neither_discord_nor_desk_takes_it(self):
+        self.api.responses = [(200, {"id": "555000111"}), (403, {"message": "Missing Access"})]
+        run = self.notify("t", "m")
+        self.assertEqual(run.returncode, 1)
+        self.assertIn("has no program behind it", run.stderr)
+
+    def test_should_give_up_on_desk_after_20_seconds(self):
+        self.fake_desk(sleep=30)
+        run = self.notify("t", "m")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("no answer in 20 s", run.stderr)
 
     def test_should_print_usage_when_the_arguments_are_wrong(self):
         self.assertEqual(self.notify().returncode, 2)
