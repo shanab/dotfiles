@@ -24,4 +24,29 @@
   # What Hermes can't see, kept in its private repo.
   xdg.configFile."systemd/user/hermes-gateway.service.d/20-hidden.conf".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/src/ai/hermes/hermes/service/20-hidden.conf";
+
+  # Herdr's socket alone, for Hermes: the gateway mounts this folder over ~/.config/herdr (in its
+  # 20-hidden.conf), so it reaches Herdr without seeing the rest of that folder, such as
+  # session-history.json. systemd-socket-proxyd passes each connection on to Herdr's own socket.
+  systemd.user.sockets.hermes-herdr = {
+    Unit.Description = "Herdr's socket for Hermes, without the rest of ~/.config/herdr";
+    Socket = {
+      ListenStream = "%h/.local/state/hermes-herdr/herdr.sock";
+      SocketMode = "0600";
+      DirectoryMode = "0700";
+    };
+    Install.WantedBy = [ "sockets.target" ];
+  };
+  systemd.user.services.hermes-herdr = {
+    Unit = {
+      Description = "Passes Hermes' connections on to Herdr's socket";
+      Requires = [ "hermes-herdr.socket" ];
+      After = [ "hermes-herdr.socket" ];
+    };
+    Service = {
+      ExecStart = "/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min %h/.config/herdr/herdr.sock";
+      MemoryMax = "64M";
+      NoNewPrivileges = true;
+    };
+  };
 }
