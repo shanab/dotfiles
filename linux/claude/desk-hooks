@@ -3,7 +3,8 @@
 # docs/plan.md, phases 2 and 3). Safe to rerun: entries already there are left alone; nothing else
 # in the file changes.
 #
-#   desk-hooks           phase 2: note, rule, remind, and the allow rules
+#   desk-hooks           phase 2: note, rule, remind, and the allow rules (Desk's commands, and
+#                        reading the owner's files from the phone in ~/.local/share/desk/files)
 #   desk-hooks --form    also phase 3: Desk shows AskUserQuestion and sends the answer back
 #
 #   note    (async)  Stop, StopFailure, UserPromptSubmit, SessionEnd, Notification permission_prompt,
@@ -68,6 +69,7 @@ jq --arg desk "$desk" --arg form "$form" '
   | ensure_allow("Bash(desk list:*)")
   | ensure_allow("Bash(desk import:*)")
   | ensure_allow("Bash(desk send:*)")
+  | ensure_allow("Read(~/.local/share/desk/files/**)")
 ' "$settings" >"$tmp"
 
 if cmp -s "$tmp" "$settings"; then
