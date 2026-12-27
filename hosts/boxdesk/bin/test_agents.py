@@ -289,9 +289,9 @@ class Wake(Base):
         self.assertIn("this caller may not", rc)
 
     def test_a_waker_can_be_limited_to_named_sessions(self):
-        with mock.patch.object(agents, "WAKERS", {"brain": "*", "hermes": {"books"}}):
-            self.assertTrue(agents.may_wake("hermes", "books"))
-            self.assertFalse(agents.may_wake("hermes", "money"))
+        with mock.patch.object(agents, "WAKERS", {"brain": "*", "helper": {"books"}}):
+            self.assertTrue(agents.may_wake("helper", "books"))
+            self.assertFalse(agents.may_wake("helper", "money"))
             self.assertTrue(agents.may_wake("brain", "money"))
 
     def test_a_tab_in_use_is_not_taken(self):
