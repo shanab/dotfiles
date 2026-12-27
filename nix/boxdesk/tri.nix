@@ -1,9 +1,9 @@
 # Tri on boxdesk: the owner's training coach at /tri (command-center platform spec, section 8).
-# The app lives in ~/src/ai/garmin/apps/coach (a private repo); these units only run it.
+# The app lives in ~/src/ai/tri/apps/coach (a private repo); these units only run it.
 { config, lib, ... }:
 
 let
-  app = "${config.home.homeDirectory}/src/ai/garmin/apps/coach";
+  app = "${config.home.homeDirectory}/src/ai/tri/apps/coach";
   # mise's node
   path = lib.concatStringsSep ":" [
     "%h/.local/share/mise/shims"

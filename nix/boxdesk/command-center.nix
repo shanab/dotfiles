@@ -1,12 +1,12 @@
 # The command center on boxdesk: the gateway (Caddy) and the home page, as user units. The app
-# lives in ~/src/command-center (a private repo, not this one); these units only run it.
+# lives in ~/src/diwan (a private repo, not this one); these units only run it.
 # Everything listens on loopback. Tailscale Serve points the tailnet HTTPS root at the gateway
 # (cc-tailscale-serve, run once by hand with sudo); the gateway lets only the owner's tailnet
 # login through, read from ~/.config/command-center/gateway.env on the machine.
 { config, lib, pkgs, ... }:
 
 let
-  repo = "${config.home.homeDirectory}/src/command-center";
+  repo = "${config.home.homeDirectory}/src/diwan";
   dotfiles = "${config.home.homeDirectory}/src/dotfiles";
   # mise's node for next
   path = lib.concatStringsSep ":" [
