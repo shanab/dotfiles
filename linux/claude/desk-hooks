@@ -7,16 +7,21 @@
 #                        reading the owner's files from the phone in ~/.local/share/desk/files)
 #   desk-hooks --form    also phase 3: Desk shows AskUserQuestion and sends the answer back
 #
-#   note    (async)  Stop, StopFailure, UserPromptSubmit, SessionEnd, Notification permission_prompt,
+#   note    (async)  StopFailure, UserPromptSubmit, SessionEnd, Notification permission_prompt,
 #                    PostToolUse AskUserQuestion, PermissionRequest for tools that ask: writes down
 #                    what happened and prints nothing, so it never decides anything
+#   ended            Stop, waited for: writes the turn down like note, and when the agent didn't say
+#                    whether something waits for the owner (desk ask/step/nothing), makes the turn go
+#                    on once to ask it. It replaces note on Stop; an older `desk note` there is taken
+#                    out, or each turn would be reported twice. To go back: note, async, on Stop
 #   rule             SessionStart: tells the session how to use Desk
 #   remind           UserPromptSubmit: Desk's reminders for this session
 #   form             PermissionRequest AskUserQuestion only, waits up to a day for the owner
 #
 # Every command ends in `2>/dev/null || true`: an older or missing desk must never make
-# UserPromptSubmit fail, which would refuse the owner's message in every session. No matcher
-# names ExitPlanMode: a hook on it turns off Claude Code's plan sidebar.
+# UserPromptSubmit fail, which would refuse the owner's message in every session, nor exit 2 on
+# Stop, which would keep every turn from ending. No matcher names ExitPlanMode: a hook on it
+# turns off Claude Code's plan sidebar.
 set -euo pipefail
 
 settings="$HOME/.claude/settings.json"
@@ -48,10 +53,15 @@ jq --arg desk "$desk" --arg form "$form" '
     else .hooks[$event] += [(if $matcher == "" then {} else {matcher: $matcher} end) + {hooks: [$hook]}]
     end;
   def note: {type: "command", command: cmd("note"), async: true, timeout: 10};
+  def drop_hook($event; $command):
+    if .hooks[$event] then
+      .hooks[$event] |= (map(.hooks |= map(select(.command != $command)) | select(.hooks | length > 0)))
+    else . end;
   def ensure_allow($rule):
     if ((.permissions.allow // []) | index($rule)) then . else .permissions.allow += [$rule] end;
 
-  ensure_hook("Stop"; ""; note)
+  drop_hook("Stop"; cmd("note"))
+  | ensure_hook("Stop"; ""; {type: "command", command: cmd("ended"), timeout: 5})
   | ensure_hook("StopFailure"; ""; note)
   | ensure_hook("UserPromptSubmit"; ""; note)
   | ensure_hook("SessionEnd"; ""; note)
@@ -69,6 +79,7 @@ jq --arg desk "$desk" --arg form "$form" '
   | ensure_allow("Bash(desk list:*)")
   | ensure_allow("Bash(desk import:*)")
   | ensure_allow("Bash(desk send:*)")
+  | ensure_allow("Bash(desk nothing:*)")
   | ensure_allow("Read(~/.local/share/desk/files/**)")
 ' "$settings" >"$tmp"
 
