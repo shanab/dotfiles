@@ -21,3 +21,14 @@ Host macmini
     IdentityFile ~/.ssh/id_ecdsa_macmini.pub
     IdentitiesOnly yes
     ForwardAgent no
+
+# Home Assistant, over the LAN: the Advanced SSH & Web Terminal app on port 22222, as `ha`
+# (sudo to root there). Its key is limited to boxdesk's address (from=). Key in the vTPM.
+Host ha
+    HostName {{HOMEASSISTANT_IP}}
+    Port 22222
+    User ha
+    IdentityAgent ${XDG_RUNTIME_DIR}/ssh-tpm-agent.sock
+    IdentityFile ~/.ssh/id_ecdsa_ha.pub
+    IdentitiesOnly yes
+    ForwardAgent no

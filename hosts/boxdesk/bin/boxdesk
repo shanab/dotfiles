@@ -200,16 +200,20 @@ private_drift() { # targets whose installed content differs from the rendered te
   return 0
 }
 
-# boxdesk's SSH keys (boxbox, the Mac mini) live in the vTPM, served by ssh-tpm-agent (homelab
-# docs/boxdesk-herdr-on-boxai-spec.md). The agent is asked only once the TPM exists.
+# boxdesk's SSH keys (boxbox, the Mac mini, Home Assistant) live in the vTPM, served by
+# ssh-tpm-agent (homelab docs/boxdesk-herdr-on-boxai-spec.md). The agent is asked only once the
+# TPM exists.
 tpm_keys_json() {
-  local tpm=false tss=false socket loaded=false keys
+  local tpm=false tss=false socket loaded=false keys name
   [[ -e /dev/tpmrm0 ]] && tpm=true
   [[ " $(id -nG "$(id -un)") " == *" tss "* ]] && tss=true
   socket=$(systemctl --user is-active ssh-tpm-agent.socket 2>/dev/null || true)
   if [[ $tpm == true && $socket == active ]]; then
     keys=$(SSH_AUTH_SOCK="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/ssh-tpm-agent.sock" ssh-add -L 2>/dev/null || true)
-    [[ $'\n'$keys$'\n' == *" boxdesk-tpm@boxbox"$'\n'* && $'\n'$keys$'\n' == *" boxdesk-tpm@macmini"$'\n'* ]] && loaded=true
+    loaded=true
+    for name in boxbox macmini ha; do
+      [[ $'\n'$keys$'\n' == *" boxdesk-tpm@$name"$'\n'* ]] || loaded=false
+    done
   fi
   jq -n --argjson tpm "$tpm" --argjson tss "$tss" --arg socket "$socket" --argjson loaded "$loaded" \
     '{tpm: $tpm, shanab_in_tss: $tss, agent_socket: $socket, loaded_by_agent: $loaded}'
