@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# boxdesk-names: gives Diwan and Desk a name of their own in Tailscale. README.md explains it.
+#   sudo boxdesk-names        switch them on; the owner opens a sign-in link for each, once
+#   sudo boxdesk-names check  only test what is on
+#   sudo boxdesk-names off    switch them off (the names stay in Tailscale's list of machines)
+# Run it again whenever you like: it does only what is still missing.
+set -euo pipefail
+
+CONF=/usr/lib/boxdesk-names
+names=()
+for file in "$CONF"/*.conf; do names+=("$(basename "$file" .conf)"); done
+port_of() { sed -n 's/^PORT=//p' "$CONF/$1.conf"; }
+ts() { local name=$1; shift; tailscale --socket="/run/tailnet-name/$name/tailscaled.sock" "$@"; }
+fail() { echo "boxdesk-names: $*" >&2; exit 1; }
+off() { systemctl disable --now "tailnet-name@$1.service" "tailnet-page@$1.socket"; systemctl stop "tailnet-page@$1.service"; }
+
+# Does the kernel keep a service with the lock away from this machine's own ports? Tried on a real
+# one that answers without the lock, so a page that is down can't look like a lock that works.
+lock_holds() {
+  local port=$1 look=(curl -s -o /dev/null -m 3 "http://127.0.0.1:$1/")
+  "${look[@]}" || fail "nothing answers on 127.0.0.1:$port, so the lock can't be tested. Nothing was changed."
+  ! systemd-run --quiet --wait --collect -p IPAddressDeny=localhost -p IPAddressAllow=127.0.0.53 "${look[@]}"
+}
+
+# From the outside, over Tailscale: the page answers, and no other port does.
+check() {
+  local name=$1 state full ip port open=() code
+  state=$(ts "$name" status --json) || fail "$name isn't running: systemctl status tailnet-name@$name"
+  [[ $(jq -r .BackendState <<<"$state") == Running ]] || fail "$name isn't signed in: sudo boxdesk-names"
+  full=$(jq -r '.Self.DNSName | rtrimstr(".")' <<<"$state")
+  ip=$(jq -r '.Self.TailscaleIPs[0]' <<<"$state")
+  [[ ${full%%.*} == "$name" ]] || echo "  note: the name was taken, so it is ${full%%.*}. Remove the old one in Tailscale, then rename this one."
+  for port in 22 80 3000 3080 3100 3110 3120 3130 "$(port_of "$name")"; do
+    # time_connect stays 0 when nobody takes the call; whatever answers after that, the port is open
+    [[ $(curl -s -o /dev/null -m 4 -w '%{time_connect}' "http://$ip:$port/" || true) == 0.000000 ]] || open+=("$port")
+  done
+  if ((${#open[@]})); then
+    off "$name"
+    fail "$name passed on more than its page (ports ${open[*]}). It is switched off again."
+  fi
+  # The first time, the certificate takes a while.
+  code=$(curl -s -o /dev/null -m 20 --retry 6 --retry-delay 5 --retry-all-errors -w '%{http_code}' "https://$full/" || true)
+  code=${code: -3}
+  [[ $code != 000 ]] || fail "https://$full doesn't answer yet. Try again in a minute: sudo boxdesk-names check"
+  echo "  $name: https://$full answers ($code), and nothing else is open"
+}
+
+[[ $EUID == 0 ]] || fail "run it with sudo"
+case ${1:-on} in
+  on)
+    for name in "${names[@]}"; do
+      lock_holds "$(port_of "$name")" || fail "the lock on local ports doesn't hold here. Nothing was changed."
+    done
+    for name in "${names[@]}"; do
+      systemctl enable --quiet --now "tailnet-page@$name.socket" "tailnet-name@$name.service"
+      if [[ $(ts "$name" status --json 2>/dev/null | jq -r .BackendState) != Running ]]; then
+        echo; echo "Open this link to sign in $name:"
+        ts "$name" up --hostname="$name" --accept-dns=false --accept-routes=false
+      fi
+      ts "$name" serve --bg --https=443 "unix:/run/tailnet-page/$name.sock" >/dev/null
+    done
+    echo
+    for name in "${names[@]}"; do check "$name"; done
+    ;;
+  check) for name in "${names[@]}"; do check "$name"; done ;;
+  off) for name in "${names[@]}"; do off "$name"; echo "  $name: off"; done ;;
+  *) sed -n '2,6s/^# \{0,1\}//p' "$0"; exit 2 ;;
+esac

@@ -15,10 +15,12 @@
 #
 # It also installs the disk unlock files from ../../unlock (its install.sh; homelab
 # docs/boxdesk-unlock-spec.md). Change one: bump pkgrel.
+#
+# And the names of Diwan and Desk in Tailscale from ../../names (its README.md). Change one: bump pkgrel.
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=17
+pkgrel=18
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')
@@ -50,4 +52,5 @@ package() {
   install -Dm644 shanab-boxdesk.sysusers "$pkgdir/usr/lib/sysusers.d/shanab-boxdesk.conf"
   install -Dm644 obsidian-web-clipper.json "$pkgdir/usr/share/google-chrome/extensions/cnjifjpddelmedmihgijeibhnjfabmlf.json"
   "$startdir/../../unlock/install.sh" "$pkgdir"
+  "$startdir/../../names/install.sh" "$pkgdir"
 }

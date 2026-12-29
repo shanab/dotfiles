@@ -1,0 +1,22 @@
+# Passes the socket file on to the page's own port, one port and nothing else.
+[Unit]
+Description=Passes the Tailscale name %i on to its page
+Requires=tailnet-page@%i.socket
+After=tailnet-page@%i.socket
+
+[Service]
+EnvironmentFile=/usr/lib/boxdesk-names/%i.conf
+ExecStart=/usr/lib/systemd/systemd-socket-proxyd --exit-idle-time=10min 127.0.0.1:${PORT}
+MemoryMax=64M
+IPAddressDeny=any
+IPAddressAllow=127.0.0.1
+CapabilityBoundingSet=
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes

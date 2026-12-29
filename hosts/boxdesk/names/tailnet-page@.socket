@@ -1,0 +1,12 @@
+# The page that tailnet-name@%i shows, as a socket file. Root only: what comes in here reaches the
+# page as root, which Desk takes for Tailscale.
+[Unit]
+Description=The page behind the Tailscale name %i
+
+[Socket]
+ListenStream=/run/tailnet-page/%i.sock
+SocketMode=0600
+DirectoryMode=0700
+
+[Install]
+WantedBy=sockets.target
