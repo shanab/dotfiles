@@ -1,8 +1,9 @@
 # The command center on boxdesk: the gateway (Caddy) and the home page, as user units. The app
 # lives in ~/src/diwan (a private repo, not this one); these units only run it.
-# Everything listens on loopback. Tailscale Serve points the tailnet HTTPS root at the gateway
-# (cc-tailscale-serve, run once by hand with sudo); the gateway lets only the owner's tailnet
-# login through, read from ~/.config/command-center/gateway.env on the machine.
+# Everything listens on loopback. Its address is the name diwan in Tailscale, which passes on to the
+# gateway (hosts/boxdesk/names). The old address, boxdesk's own name (cc-tailscale-serve), only sends
+# pages on to the new one until nobody uses it. The gateway lets only the owner's tailnet login
+# through, read with both names from ~/.config/command-center/gateway.env on the machine.
 { config, lib, pkgs, ... }:
 
 let
@@ -24,7 +25,7 @@ in
   # cc-check <app>: the platform's conformance check.
   home.file.".local/bin/cc-check".source =
     config.lib.file.mkOutOfStoreSymlink "${repo}/bin/cc-check";
-  # Points Tailscale Serve at the gateway. Needs sudo: the owner runs it.
+  # Serves the site's old address, boxdesk's own name. Needs sudo: the owner runs it.
   home.file.".local/bin/cc-tailscale-serve".source =
     config.lib.file.mkOutOfStoreSymlink "${dotfiles}/hosts/boxdesk/bin/cc-tailscale-serve";
 
