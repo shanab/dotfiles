@@ -42,8 +42,7 @@ in
     Unit.Description = "boxarr-update: early on Tuesday";
     Timer = {
       # Not Persistent: a missed run waits a week rather than stopping a film in the evening.
-      OnCalendar = "Tue 04:30";
-      RandomizedDelaySec = "5m";
+      OnCalendar = "Tue 02:00";
     };
     Install.WantedBy = [ "timers.target" ];
   };
@@ -54,8 +53,7 @@ in
     Unit.Description = "boxarr-update: Ubuntu, early on the first Wednesday of the month";
     Timer = {
       # Not Persistent either: a missed run waits a month rather than restarting boxarr in the evening.
-      OnCalendar = "Wed *-*-01..07 04:30";
-      RandomizedDelaySec = "5m";
+      OnCalendar = "Wed *-*-01..07 02:00";
     };
     Install.WantedBy = [ "timers.target" ];
   };
