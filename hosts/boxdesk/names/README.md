@@ -11,7 +11,9 @@ instead of boxdesk's name with a port. Tailscale gives a name to a machine, and 
 - **Another page:** add `NAME.conf` with its `PORT`, bump `pkgrel` in `../pacman/shanab-boxdesk/PKGBUILD`, and do the same.
 - **Tailscale's access rules must let the owner's devices in** (Access controls, port 443 only). A new name is in no rule, and without
   one everything to it is refused: `boxdesk-names` then says that the page doesn't answer.
-- **The page must know its new address**: Diwan's gateway and Desk refuse every other one.
+- **The page must know its new address**: Diwan's gateway and Desk refuse every other one. Over a socket file Tailscale sends
+  `Host: localhost` and puts the name in `X-Forwarded-Host`, so that is what the page has to check, and only on a connection that
+  is known to be Tailscale's.
 
 ## Why the detour over a socket file
 A `tailscaled` without a network card of its own passes *every* port that a device asks for on to 127.0.0.1. All
