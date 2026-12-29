@@ -42,7 +42,7 @@ in
     Timer = {
       # The script itself may wait for a quiet moment. Not Persistent: a missed run waits for
       # the next Monday rather than restarting Home Assistant in the middle of the day.
-      OnCalendar = "Mon 02:00";
+      OnCalendar = "Mon 01:30";
     };
     Install.WantedBy = [ "timers.target" ];
   };
