@@ -9,6 +9,8 @@ instead of boxdesk's name with a port. Tailscale gives a name to a machine, and 
 - **Switch on:** `boxdesk apply pkgs`, then `sudo boxdesk-names`. It shows a sign-in link for each name; the
   owner opens it once. `sudo boxdesk-names check` tests, `sudo boxdesk-names off` switches off.
 - **Another page:** add `NAME.conf` with its `PORT`, bump `pkgrel` in `../pacman/shanab-boxdesk/PKGBUILD`, and do the same.
+- **Tailscale's access rules must let the owner's devices in** (Access controls, port 443 only). A new name is in no rule, and without
+  one everything to it is refused: `boxdesk-names` then says that the page doesn't answer.
 - **The page must know its new address**: Diwan's gateway and Desk refuse every other one.
 
 ## Why the detour over a socket file

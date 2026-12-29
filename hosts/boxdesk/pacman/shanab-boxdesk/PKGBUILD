@@ -20,7 +20,7 @@
 
 pkgname=shanab-boxdesk
 pkgver=1
-pkgrel=18
+pkgrel=20
 pkgdesc="boxdesk additions to Omarchy (declared in ~/src/dotfiles/hosts/boxdesk)"
 arch=('any')
 license=('LicenseRef-none')

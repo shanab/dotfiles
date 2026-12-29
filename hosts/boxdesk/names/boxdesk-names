@@ -51,14 +51,17 @@ case ${1:-on} in
     for name in "${names[@]}"; do
       lock_holds "$(port_of "$name")" || fail "the lock on local ports doesn't hold here. Nothing was changed."
     done
+    waiting=()
     for name in "${names[@]}"; do
       systemctl enable --quiet --now "tailnet-page@$name.socket" "tailnet-name@$name.service"
       if [[ $(ts "$name" status --json 2>/dev/null | jq -r .BackendState) != Running ]]; then
-        echo; echo "Open this link to sign in $name:"
-        ts "$name" up --hostname="$name" --accept-dns=false --accept-routes=false
+        echo "Open the link to sign in $name:"
+        ts "$name" up --hostname="$name" --accept-dns=false --accept-routes=false 2>&1 | sed -u "s/^/  $name: /" &
+        waiting+=($!)
       fi
-      ts "$name" serve --bg --https=443 "unix:/run/tailnet-page/$name.sock" >/dev/null
     done
+    for pid in "${waiting[@]}"; do wait "$pid"; done
+    for name in "${names[@]}"; do ts "$name" serve --bg --https=443 "unix:/run/tailnet-page/$name.sock" >/dev/null; done
     echo
     for name in "${names[@]}"; do check "$name"; done
     ;;
