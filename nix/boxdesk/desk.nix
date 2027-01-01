@@ -1,6 +1,6 @@
 # Desk on boxdesk: the owner's list and, step by step, the way to talk to the agents, in place of
 # Discord (~/src/ai/desk, a private repo; docs/plan.md, phase 1). One Rust program on
-# 127.0.0.1:3130; Tailscale Serve puts it on the tailnet (port 8444, run once by the owner with sudo).
+# 127.0.0.1:3130; its address is the name desk in Tailscale (hosts/boxdesk/names).
 # `desk setup apply` in that repo copies the built program to ~/.local/share/desk/bin, so a build
 # never touches the running one; until that copy exists the service stays off.
 { config, pkgs, ... }:
