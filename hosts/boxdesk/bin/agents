@@ -10,7 +10,7 @@ Home Manager links it to ~/.local/bin/agents (dotfiles hosts/boxdesk/bin/, nix/b
   agents wake NAME           open a parked session again in its own tab, with its conversation
 
 Parking types /exit, so Claude closes the normal way. The Herdr tab stays, and the conversation
-stays in ~/.claude/projects. A session is left alone when it is in KEEP, busy, waiting for an
+stays in ~/.claude/projects. A session is left alone when it is in kept(), busy, waiting for an
 answer, running a job, holding a scheduled task, or has text typed but not sent; and when any of
 that can't be read.
 
@@ -49,6 +49,8 @@ UNITS = {"desk-hands.service": "desk-hands"}
 HOME = pathlib.Path.home()
 STATE = pathlib.Path(os.environ.get("XDG_STATE_HOME", HOME / ".local/state")) / "agents"
 PROJECTS = HOME / ".claude/projects"
+# more sessions the timer never closes, one name a line; in the private homelab repo, as this one is public
+KEEP_ALSO = HOME / "src/homelab/boxdesk/agents-keep"
 SHELLS = {"zsh", "bash", "sh", "fish"}
 STARTUP_SECONDS = 60  # children this young when Claude started are its helper servers, not jobs
 CRON_DAYS = 7  # Claude's scheduled tasks end by themselves after 7 days
@@ -99,6 +101,15 @@ def claude_agents():
 
 def names_of(a):
     return {n for n in (a["name"], a["label"], os.path.basename(a["cwd"])) if n}
+
+
+def kept():
+    """The sessions the timer never closes. A list that is there but can't be read stops the run."""
+    try:
+        lines = KEEP_ALSO.read_text().splitlines()
+    except FileNotFoundError:
+        return KEEP
+    return KEEP | {name for line in lines if (name := line.split("#")[0].strip())}
 
 
 def display(a):
@@ -435,7 +446,8 @@ def cmd_park(args):
             sys.exit(f"agents: {len(chosen)} open sessions are called {args.name}")
         limit = None
     else:
-        chosen = [a for a in agents if not names_of(a) & KEEP and not a["focused"]]
+        keep = kept()
+        chosen = [a for a in agents if not names_of(a) & keep and not a["focused"]]
         limit = IDLE_HOURS
     failed = False
     with parked_file() as data:
@@ -492,12 +504,13 @@ def cmd_list(_args):
     with parked_file() as data:
         drop_open(data, agents)
         rows = dict(data)
+    keep = kept()
     print("Open:")
     for a in agents:
         path = transcript(a["session"])
         used = last_used(path) if path else None
         idle = "unknown" if used is None else f"{(now - used) / 3600:.1f} h"
-        print(f"  {display(a):<14} {a['status']:<8} unused {idle:<8}{' never parked' if names_of(a) & KEEP else ''}")
+        print(f"  {display(a):<14} {a['status']:<8} unused {idle:<8}{' never parked' if names_of(a) & keep else ''}")
     print("Parked:" if rows else "Parked: none")
     for name, r in sorted(rows.items()):
         print(f"  {name:<14} since {time.strftime('%Y-%m-%d %H:%M', time.localtime(r['parked']))}   "

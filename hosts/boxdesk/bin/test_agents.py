@@ -107,13 +107,13 @@ class Base(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         root = pathlib.Path(tmp.name)
-        self.projects, self.state = root / "projects", root / "state"
+        self.projects, self.state, self.keep_also = root / "projects", root / "state", root / "agents-keep"
         self.herdr = FakeHerdr(self)
         self.unit = "app-ghostty.scope"
         self.screens = {}
         clock = iter(range(10 ** 6))
         for name, value in {
-            "PROJECTS": self.projects, "STATE": self.state, "herdr": self.herdr, "herdr_running": lambda: True,
+            "PROJECTS": self.projects, "STATE": self.state, "KEEP_ALSO": self.keep_also, "herdr": self.herdr, "herdr_running": lambda: True,
             "proc_table": lambda: dict(self.herdr.procs), "own_unit": lambda: self.unit, "screen": lambda pane, lines=60: self.screens.get(pane, EMPTY),
         }.items():
             p = mock.patch.object(agents, name, value)
@@ -166,6 +166,22 @@ class Park(Base):
         self.run_cmd("park", "--idle")
         self.assertEqual(self.parked(), {})
         self.assertEqual(self.herdr.did("agent", "prompt"), [])
+
+    def test_the_private_list_keeps_more_sessions_open(self):
+        self.keep_also.write_text("# why\n\n garden  # all year\n")
+        for name in ("garden", "old", "brain"):
+            self.herdr.add(name, f"/p/{name}", 100)
+        _, out, _ = self.run_cmd("list")
+        self.assertEqual([l.split()[0] for l in out.splitlines() if "never parked" in l], ["garden", "brain"])
+        self.run_cmd("park", "--idle")
+        self.assertEqual(list(self.parked()), ["old"])
+
+    def test_a_private_list_that_cannot_be_read_parks_nothing(self):
+        self.keep_also.mkdir()
+        self.herdr.add("old", "/p/old", 100)
+        with self.assertRaises(OSError):
+            self.run_cmd("park", "--idle")
+        self.assertEqual((self.parked(), self.herdr.did("agent", "prompt")), ({}, []))
 
     def test_dry_run_changes_nothing(self):
         self.herdr.add("old", "/p/old", 30)
